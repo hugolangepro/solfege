@@ -38,35 +38,19 @@ JOURNAL = "() => window.__solfege.journal.map(q => q[1]).filter(m => !m.startsWi
 async def main():
     with serveur() as (base, _):
         async with async_playwright() as p:
-            # les notes chantées arrivent après les reprises du micro (le faux micro de Chrome rejoue son fichier depuis le début)
-            w = wav('chant_remise.wav', [(2.4, 1.4, 48), (3.9, 1.4, 52), (5.4, 1.4, 55)], 12)
-            b, pg, errs = await ouvrir(p, base, 'ac=maj@0', w, 2)
+            # voix de synthèse forcée (&synthese) qui casse le son à chaque énoncé : le contexte est relancé, le micro n'est
+            # jamais rouvert sans toucher (sur iPhone chaque réouverture redemande l'autorisation) ; l'écran le demande
+            w = wav('chant_remise.wav', [(2.4, 1.4, 48), (3.9, 1.4, 52), (5.4, 1.4, 55)], 30)
+            b, pg, errs = await ouvrir(p, base, 'ac=maj@0&synthese', w, 2)
+            await pg.evaluate("() => { window.__gum = 0; const md = navigator.mediaDevices, g = md.getUserMedia.bind(md); md.getUserMedia = (c) => { window.__gum++; return g(c); }; }")
             await pg.click('#mainslibres'); await pg.wait_for_timeout(300)
-            await pg.click('#systems [data-ml="accords"]'); await pg.wait_for_timeout(11000)
-            c = await pg.evaluate(ETAT)
-            r = await pg.evaluate("() => ({ dits: window.__dits, notes: window.__notes, etat: window.__solfege.son.ctx.state, piste: window.__solfege.son.mic.piste && window.__solfege.son.mic.piste.readyState, alerte: document.getElementById('result').textContent })")
-            print('voix qui casse le son (2 énoncés) :', r['dits'], '| contexte', r['etat'], '| piste', r['piste'], '| notes de piano', r['notes'], '| accord trouvé', c['n'], '| alerte', repr(r['alerte']), '| erreurs', errs)
-            print('   journal :', await pg.evaluate(JOURNAL))
+            await pg.click('#systems [data-ml="accords"]'); await pg.wait_for_timeout(6000)
+            r = await pg.evaluate("() => ({ dits: window.__dits, notes: window.__notes, etat: window.__solfege.son.ctx.state, piste: window.__solfege.son.mic.piste && window.__solfege.son.mic.piste.readyState, alerte: document.getElementById('result').textContent, gum: window.__gum })")
+            print('synthèse qui casse le son :', r, '| erreurs', errs)
+            await pg.mouse.click(200, 300); await pg.wait_for_timeout(1500)
+            r = await pg.evaluate("() => ({ piste: window.__solfege.son.mic.piste && window.__solfege.son.mic.piste.readyState, alerte: document.getElementById('result').textContent, gum: window.__gum })")
+            print('   après un toucher :', r, '| journal', await pg.evaluate(JOURNAL), '| erreurs', errs)
             await b.close()
 
-            # panne au milieu de l'exercice : la veille la voit et reprend le micro
-            w = wav('chant_veille.wav', [(5.0, 1.4, 48), (6.5, 1.4, 52), (8.0, 1.4, 55)], 14)
-            b, pg, errs = await ouvrir(p, base, 'ac=maj@0', w, 0)
-            await pg.click('#mainslibres'); await pg.wait_for_timeout(300)
-            await pg.click('#systems [data-ml="accords"]'); await pg.wait_for_timeout(3000)
-            await pg.evaluate("() => { const au = window.__solfege.son; au.mic.piste.stop(); }")
-            await pg.wait_for_timeout(4000)
-            f = await pg.evaluate("() => { const au = window.__solfege.son, s = window.__solfege.session; return { piste: au.mic.piste && au.mic.piste.readyState, recu_ms: Math.round(performance.now() - au.recu), vu_ms: Math.round(performance.now() - au.vu), phase: s.phase }; }")
-            print('piste du micro finie en plein exercice :', f, '| journal', await pg.evaluate(JOURNAL), '| erreurs', errs)
-            await b.close()
-
-            # reconnaissance mains libres : même panne pendant l'annonce, l'exercice doit être joué et le micro repris
-            silence = os.path.join(ICI, 'silence.wav')
-            if not os.path.exists(silence): wav('silence.wav', [], 30)
-            b, pg, errs = await ouvrir(p, base, '', silence, 1)
-            await pg.click('#mainslibres'); await pg.wait_for_timeout(300)
-            await pg.click('#systems [data-ml="rIntervalles"]'); await pg.wait_for_timeout(4000)
-            r = await pg.evaluate("() => ({ dits: window.__dits, notes: window.__notes, etat: window.__solfege.son.ctx.state, piste: window.__solfege.son.mic.piste && window.__solfege.son.mic.piste.readyState, s: window.__solfege.session.kind + ':' + window.__solfege.session.etat })")
-            print('reconnaissance, voix qui casse le son :', r, '| journal', await pg.evaluate(JOURNAL), '| erreurs', errs)
-            await b.close()
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

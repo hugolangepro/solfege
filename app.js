@@ -6,7 +6,7 @@ import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-11-28.4';
+const VERSION = '2026-11-28.5';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -1114,9 +1114,78 @@ function bloquer(ms) { const t = performance.now(); bloques = bloques.filter(([,
 const bloque = (a, b) => parle || bloques.some(([x, y]) => x < b && y > a);
 // iOS n'autorise la voix de l'app qu'après un premier énoncé lancé par un toucher : on en lance un, vide, au toucher.
 function debloquerVoix() { try { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch (e) { /* voix absente */ } }
-function taire() { try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* voix absente */ } parle = false; }
-function dire(texte) {
-  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance || params.has('muet')) return Promise.resolve();
+function taire() {
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* voix absente */ }
+  if (voixEnCours) { try { voixEnCours.stop(); } catch (e) { /* déjà finie */ } voixEnCours = null; }
+  parle = false;
+}
+// ---------- voix enregistrée ----------
+// Sur iPhone, la voix de synthèse coupe le son de la page : le piano se tait et le micro ne rend plus rien. L'app dit donc
+// ses phrases avec des enregistrements (voix/, un fichier par phrase, clé = texte sans accents ni ponctuation), joués par
+// le contexte audio du piano, comme une note. La synthèse ne sert qu'aux phrases absentes de voix/index.json.
+const VOIX = { index: null, cles: new Set(), tampons: new Map(), pret: null };
+let voixEnCours = null;
+const cleVoix = (texte) => texte.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+function chargerVoix() {
+  if (!VOIX.pret) {
+    VOIX.pret = fetch('voix/index.json').then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (j && j.cles) { VOIX.index = j; VOIX.cles = new Set(j.cles); }
+      return VOIX.index;
+    }).catch(() => null);
+  }
+  return VOIX.pret;
+}
+const urlVoix = (cle) => `voix/${cle}.${VOIX.index.ext || 'mp3'}?v=${VOIX.index.version || 1}`;   // nouveau jeu de phrases : nouvelle adresse
+const voixPrete = () => VOIX.cles.size > 0 && !params.has('synthese');
+function tamponVoix(ctx, cle) {
+  if (!VOIX.tampons.has(cle)) {
+    const p = fetch(urlVoix(cle)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then((a) => new Promise((ok, ko) => ctx.decodeAudioData(a, ok, ko)));
+    p.catch(() => VOIX.tampons.delete(cle));
+    VOIX.tampons.set(cle, p);
+    if (VOIX.tampons.size > 80) VOIX.tampons.delete(VOIX.tampons.keys().next().value);   // les plus anciennes repartent
+  }
+  return VOIX.tampons.get(cle);
+}
+// Hors ligne (voiture) : toutes les phrases passent en cache au début du mode, quelques-unes à la fois.
+let voixChauffee = false;
+async function chaufferVoix() {
+  if (voixChauffee || !(await chargerVoix()) || !voixPrete()) return;
+  voixChauffee = true;
+  const l = [...VOIX.cles];
+  const un = async () => { while (l.length) { const c = l.shift(); try { await fetch(urlVoix(c)); } catch (e) { /* hors ligne */ } } };
+  await Promise.all([un(), un(), un(), un()]);
+}
+async function direEnregistre(cle) {
+  const au = AU, ctx = au.ctx;
+  if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), attendre(600)]);
+  let b;
+  try { b = await tamponVoix(ctx, cle); } catch (e) { noter(`phrase introuvable : ${cle}`); return; }
+  if (AU !== au) return;
+  const t0 = performance.now();
+  parle = true;
+  await new Promise((ok) => {
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = b; g.gain.value = 0.9; src.connect(g); g.connect(ctx.destination);
+    let fini = false;
+    const fin = () => { if (fini) return; fini = true; if (voixEnCours === src) voixEnCours = null; parle = false; bloques.push([t0, performance.now() + 300]); ok(); };
+    src.onended = fin;
+    setTimeout(fin, b.duration * 1000 + 800);               // au cas où la fin ne serait pas signalée
+    voixEnCours = src;
+    src.start();
+  });
+}
+async function dire(texte) {
+  if (params.has('muet')) return;
+  await chargerVoix();
+  const cle = cleVoix(texte);
+  if (voixPrete() && AU && VOIX.cles.has(cle)) return direEnregistre(cle);
+  if (voixPrete()) noter(`phrase sans enregistrement : ${texte}`);
+  return direSynthese(texte);
+}
+function direSynthese(texte) {
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return Promise.resolve();
+  noter(`voix de synthèse : ${texte}`);
   return new Promise((ok) => {
     const t0 = performance.now(), u = new SpeechSynthesisUtterance(texte);
     u.lang = 'fr-FR'; u.rate = 1.05;
@@ -1153,7 +1222,7 @@ function etatMicro(nulMs = 4000) {
   return 'ok';
 }
 let remise = null;
-function remettreSon(pourquoi) {
+function remettreSon(pourquoi, geste = false) {
   if (remise) return remise;
   remise = (async () => {
     if (!AU || !AU.micro || AU.ctx.state === 'closed') return;
@@ -1162,11 +1231,13 @@ function remettreSon(pourquoi) {
     if (au.ctx.state !== 'running') { await Promise.race([au.ctx.resume().catch(() => {}), attendre(800)]); await attendre(300); }
     if (AU !== au || (S && S.muet) || !au.mic.ouvert) return;
     const e = etatMicro(4000);
-    if (e === 'ok') { noter('son repris'); return; }
-    noter(`micro repris (${e})`);
-    try { au.mic.coupe(); await au.mic.rouvre(); } catch (err) { noter(`micro refusé : ${err && err.name}`); return; }
-    await attendre(500);
-    noter(`après reprise : ${etatMicro(1e9)}`);
+    noter(e === 'ok' ? 'son repris' : `micro toujours muet (${e})`);
+    // Le micro n'est rouvert que sur un toucher : sur iPhone, chaque réouverture redemande l'autorisation.
+    if (e !== 'ok' && geste) {
+      try { au.mic.coupe(); await au.mic.rouvre(); } catch (err) { noter(`micro refusé : ${err && err.name}`); return; }
+      await attendre(500);
+      noter(`micro rouvert au toucher : ${etatMicro(1e9)}`);
+    }
   })().finally(() => { remise = null; });
   return remise;
 }
@@ -1177,6 +1248,7 @@ async function apresVoix(s) {
   await attendre(200);
   const e = etatMicro(1e9);
   if (e !== 'ok' || !(AU.recu > t)) await remettreSon(`après la voix (${e !== 'ok' ? e : 'plus de son reçu'})`);
+  if (S === s && !s.over && AU && AU.mic.ouvert) { const e2 = etatMicro(1e9); if (e2 !== 'ok') alerterMicro(s, e2); }
 }
 async function direPuis(s, texte) {
   await dire(texte);
@@ -1184,24 +1256,26 @@ async function direPuis(s, texte) {
   await apresVoix(s);
   return S === s && !s.over;
 }
-// Veille, toutes les secondes, pendant un exercice mains libres. Trois remises sans effet : l'écran demande un toucher.
+// Veille, toutes les secondes, pendant un exercice mains libres : le son de la page est relancé s'il s'arrête. Un micro
+// qui ne rend plus rien ne se rouvre que sur un toucher : l'écran le demande, avec le son « faux ».
+function alerterMicro(s, e) {
+  if (s.alerte) return;
+  s.alerte = true; noter(`micro sans réponse (${e})`);
+  $('result').textContent = 'Le micro ne répond plus. Touche l\'écran.'; $('result').dataset.alerte = '1';
+  bip('faux');
+}
 setInterval(() => {
   const s = S;
   if (!s || !s.mains || s.over || s.pause || s.muet || parle || remise || document.hidden || !AU || !AU.micro) return;
   const e = etatMicro(4000);
   if (e === 'ok') {
-    s.pannes = 0;
     if (s.alerte) { s.alerte = false; $('result').textContent = ''; delete $('result').dataset.alerte; }
     return;
   }
   const now = performance.now();
-  if (now - (s.remiseT || 0) < 6000) return;
-  s.remiseT = now; s.pannes = (s.pannes || 0) + 1;
-  if (s.pannes > 3) {
-    if (!s.alerte) { s.alerte = true; $('result').textContent = 'Le micro ne répond pas. Touche l\'écran.'; $('result').dataset.alerte = '1'; noter(`micro sans réponse (${e})`); }
-    return;
-  }
-  remettreSon(`veille (${e})`);
+  if (s.alerte || now - (s.remiseT || 0) < 3000) return;
+  s.remiseT = now;
+  remettreSon(`veille (${e})`).then(() => { if (S === s && !s.over) { const e2 = etatMicro(4000); if (e2 !== 'ok') alerterMicro(s, e2); } });
 }, 1000);
 // Sons : juste (deux notes qui montent), faux (deux notes graves qui descendent), note tenue (petit déclic).
 function bip(type) {
@@ -1312,7 +1386,9 @@ function commande(s, c) {
 function finExercice(s) { taire(); lancer(s.vocs && s.vocs.commandes ? 'menuML' : 'ml'); }
 
 async function startMainsLibres() {
-  fermerSon();
+  if (AU && !AU.micro) fermerSon();                       // le micro ouvert par un exercice mains libres reste ouvert
+  if (AU) AU.sink = null;
+  chargerVoix().then(() => chaufferVoix());
   const pret = {};
   for (const id of ['noms', 'commandes', 'accords', 'gammes']) pret[id] = !!(await voixApprise(id));
   S = { kind: 'ml', exo: 'ml', input: 'toucher', pret, over: false, pause: false };
@@ -1539,7 +1615,10 @@ document.querySelector('h1').addEventListener('click', () => {
     say(DEBUG ? 'Mode diagnostic activé.' : 'Mode diagnostic coupé.');
   }
 });
-$('quit').addEventListener('click', quitter);
+$('quit').addEventListener('click', () => {
+  if (S && (S.mains || S.kind === 'menuML')) { taire(); lancer('ml'); return; }   // le micro reste ouvert pour l'exercice suivant
+  quitter();
+});
 $('regler').addEventListener('click', ouvrirReglages);
 $('mic').addEventListener('click', micro);
 $('aides').addEventListener('click', (e) => { const b = e.target.closest('button[data-h]'); if (b) aide(b.dataset.h); });
@@ -1551,7 +1630,7 @@ $('systems').addEventListener('click', (e) => {
   if (S.kind === 'chant' && S.phase === 'vise') { S.replays += 1; S.j = 0; S.cents = []; S.fauxJ = -1; playRef(); return; }
   if (S.kind === 'ml') {
     const m = e.target.closest('button[data-ml]'), v = e.target.closest('button[data-voc]');
-    if (m) { const voc = VOC_RECO[m.dataset.ml]; if (voc && !S.pret[voc]) { lancer('enreg', { vocab: voc }); return; } debloquerVoix(); lancer(m.dataset.ml, { mains: true }); }
+    if (m) { const voc = VOC_RECO[m.dataset.ml]; if (voc && !S.pret[voc]) { lancer('enreg', { vocab: voc }); return; } if (!voixPrete()) debloquerVoix(); lancer(m.dataset.ml, { mains: true }); }
     else if (v) lancer('enreg', { vocab: v.dataset.voc });
     return;
   }
@@ -1570,7 +1649,7 @@ $('systems').addEventListener('click', (e) => {
 });
 $('page').addEventListener('click', () => {
   if (AU && AU.ctx.state !== 'running') AU.ctx.resume().catch(() => {});
-  if (S && S.mains && !S.muet && etatMicro(4000) !== 'ok') { S.pannes = 0; remettreSon('toucher'); }
+  if (S && S.mains && !S.muet && etatMicro(4000) !== 'ok') { S.pannes = 0; remettreSon('toucher', true); }
   ligne();
 });
 $('import').addEventListener('change', async (e) => {

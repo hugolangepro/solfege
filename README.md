@@ -21,19 +21,27 @@ ajouter à l'écran d'accueil pour une deuxième icône (sur iPhone, chaque icô
 enregistrées ne sont pas partagés). Un toucher sur l'exercice est nécessaire au départ : iOS n'autorise le son et la voix
 qu'après un geste.
 
-- L'app dit l'exercice avec la voix du téléphone ; on répond à voix haute ; un son dit juste (deux notes qui montent) ou faux
+- L'app dit l'exercice avec des phrases enregistrées (voir « Voix » plus bas) ; on répond à voix haute ; un son dit juste (deux notes qui montent) ou faux
   (deux notes graves). En reconnaissance, au deuxième faux l'app dit la réponse ; sans réponse au bout de 8 s, l'exercice est rejoué.
   En chant, un déclic à chaque note tenue, le son juste à la fin ; une reprise est annoncée par le son faux.
 - Commandes : « encore », « suivant », « réponse », « stop ». « Stop » ramène au choix de l'exercice à la voix
   (« chant » ou « reconnaissance », puis « intervalles », « accords » ou « gammes ») ; « stop » au choix finit le mode.
   Le mot « écoute » des séries de commandes enregistrées avant le 28 novembre (.4) vaut encore « reconnaissance ».
 - Le micro ignore ce que l'app joue ou dit (fenêtres de silence, plus 0,3 s d'écho).
-- Son gardé vivant : sur iPhone, la voix de l'app peut interrompre le son de la page (le piano se tait, le micro ne rend plus
-  rien). Après chaque énoncé, puis toutes les secondes, l'app vérifie que le contexte audio tourne, que la piste du micro vit,
-  n'est pas muette et rend du son (un son exactement nul pendant 4 s compte comme une panne) ; sinon elle relance le contexte
-  et reprend le micro. Trois remises sans effet : « Le micro ne répond pas. Touche l'écran. » ; le toucher fait la remise
-  avec un geste. Chaque événement va dans un journal (`journal` du fichier de diagnostic, mode diagnostic). Test :
-  `tests/e2e_remise.py` (voix factice qui suspend le contexte et termine la piste du micro).
+- Micro : un seul accès pour tout le mode, au premier exercice touché ; l'écran Mains libres, le menu vocal et les exercices
+  suivants gardent le même micro (× dans un exercice ramène à l'écran Mains libres ; × sur cet écran finit le mode et rend le
+  micro). L'app ne rouvre jamais le micro d'elle-même : sur iPhone, chaque réouverture redemande l'autorisation.
+- Voix : la voix de synthèse de l'iPhone coupe le son de la page (le piano se tait, la capture du micro meurt). Les phrases
+  sont donc des enregistrements (`voix/<clé>.mp3`, clé = texte sans accents ni ponctuation, `voix/index.json`), joués par le
+  contexte audio du piano. Liste : `node outils/voix_phrases.mjs` (345 phrases → `outils/voix_phrases.tsv` et
+  `outils/voix_mac.sh`) ; fabrication sur un Mac : `bash outils/voix_mac.sh` (voix française du système, Premium si
+  installée) ; conversion : `python3 outils/voix_convertir.py dossier_des_wav version` (mp3 mono 24 kHz, silences coupés,
+  volume égalisé). Une phrase absente passe par la synthèse, notée au journal. `?synthese` force la synthèse.
+  Hors ligne : les phrases sont mises en cache à l'ouverture de l'écran Mains libres (cache gardé d'une version à l'autre).
+- Son gardé vivant : après chaque phrase, puis toutes les secondes, l'app vérifie que le contexte audio tourne (sinon elle le
+  relance) et que le micro rend du son (piste vivante, non muette, son non nul pendant 4 s). Un micro mort ne se rouvre que sur
+  un toucher : « Le micro ne répond plus. Touche l'écran. », avec le son faux. Journal dans le fichier de diagnostic. Tests :
+  `tests/e2e_voix.py` (phrases enregistrées, un seul accès au micro), `tests/e2e_remise.py` (synthèse qui casse le son).
 - Vocabulaires à enregistrer sur l'écran Mains libres, rubrique « Enregistrer ma voix » : commandes (9 mots : encore, suivant, réponse, stop, chant, reconnaissance, intervalles, accords, gammes), noms d'accords (12, tels que
   dits : majeur, mineur, augmenté, triade diminuée, sus 4, mineur 7, maj 7, 7, mineur maj 7, 6, semi-diminué, diminué), noms de
   gammes (12). Les noms d'intervalles sont déjà livrés (`noms.json`). Les séries partagées par l'app pourront être livrées de la
