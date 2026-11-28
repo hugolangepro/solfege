@@ -44,7 +44,9 @@ qu'après un geste.
   `tests/e2e_voix.py` (phrases enregistrées, un seul accès au micro), `tests/e2e_remise.py` (synthèse qui casse le son).
 - Vocabulaires à enregistrer sur l'écran Mains libres, rubrique « Enregistrer ma voix » : commandes (9 mots : encore, suivant, réponse, stop, chant, reconnaissance, intervalles, accords, gammes), noms d'accords (12, tels que
   dits : majeur, mineur, augmenté, triade diminuée, sus 4, mineur 7, maj 7, 7, mineur maj 7, 6, semi-diminué, diminué), noms de
-  gammes (12). Les noms d'intervalles sont déjà livrés (`noms.json`). Les séries partagées par l'app pourront être livrées de la
+  gammes (12). Livrées depuis le 28 novembre (.6), faites des séries d'Hugo : `noms.json` (intervalles), `voix-commandes.json`,
+  `voix-accords.json`, `voix-gammes.json` (`node outils/voix_modele.mjs <vocabulaire> sortie.json séries.wav`). Une série
+  livrée qui vient de l'appareil (même instant `at`, liste `sources`) n'y est pas comptée deux fois. Les séries partagées par l'app pourront être livrées de la
   même façon (`livre` dans `VOCABS`).
 - Non vérifié sur iPhone : la voix de l'app quand le micro est ouvert, le son par Bluetooth (le micro des écouteurs ou de la
   voiture peut faire passer le son en qualité téléphone), la reconnaissance dans le bruit d'une voiture.

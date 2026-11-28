@@ -6,7 +6,7 @@ import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-11-28.5';
+const VERSION = '2026-11-28.6';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -833,14 +833,15 @@ const NOMS = INTERVALLES.slice(1).map((q) => q.nom);
 const COMMANDES = ['encore', 'suivant', 'réponse', 'stop', 'chant', 'reconnaissance', 'intervalles', 'accords', 'gammes'];
 const VOCABS = {
   noms: { titre: 'les noms d\'intervalles', mots: NOMS, classe: (m) => NOMS.indexOf(m), cle: 'solfege.noms', livre: 'noms.json' },
-  commandes: { titre: 'les commandes', mots: COMMANDES, classe: (m) => (COMMANDES.includes(m) ? m : -1), cle: 'solfege.voix.commandes', livre: null },
-  accords: { titre: 'les noms d\'accords', mots: ACCORDS.map((a) => a.dit), classe: (m) => (ACCORDS.find((a) => a.dit === m) || { id: -1 }).id, cle: 'solfege.voix.accords', livre: null },
-  gammes: { titre: 'les noms de gammes', mots: GAMMES.map((g) => g.dit || g.nom), classe: (m) => (GAMMES.find((g) => (g.dit || g.nom) === m) || { id: -1 }).id, cle: 'solfege.voix.gammes', livre: null },
+  commandes: { titre: 'les commandes', mots: COMMANDES, classe: (m) => (COMMANDES.includes(m) ? m : -1), cle: 'solfege.voix.commandes', livre: 'voix-commandes.json' },
+  accords: { titre: 'les noms d\'accords', mots: ACCORDS.map((a) => a.dit), classe: (m) => (ACCORDS.find((a) => a.dit === m) || { id: -1 }).id, cle: 'solfege.voix.accords', livre: 'voix-accords.json' },
+  gammes: { titre: 'les noms de gammes', mots: GAMMES.map((g) => g.dit || g.nom), classe: (m) => (GAMMES.find((g) => (g.dit || g.nom) === m) || { id: -1 }).id, cle: 'solfege.voix.gammes', livre: 'voix-gammes.json' },
 };
 function lireVoix(id = 'noms') {
   try { const v = JSON.parse(localStorage.getItem(VOCABS[id].cle) || 'null'); return v && v.v === 1 && v.series.length ? v : null; } catch (e) { return null; }
 }
-// La voix de départ est livrée avec l'app (noms.json, fait par outils/noms_modele.mjs) ; les séries enregistrées sur
+// La voix de départ est livrée avec l'app (noms.json, fait par outils/noms_modele.mjs ; voix-commandes/accords/gammes.json,
+// faits par outils/voix_modele.mjs) ; les séries enregistrées sur
 // l'appareil s'y ajoutent. Un énoncé est retenu si son score ne dépasse pas 1,08 fois le plus grand score d'un nom retrouvé
 // à la vérification, et si le deuxième nom est au moins 3 % plus loin (sinon c'est trop incertain : on le redit).
 const livres = {};
@@ -849,9 +850,11 @@ const exemples = (g) => g.map(([cls, t]) => ({ cls, f: traits(deballer(t)) }));
 const voixCaches = {};
 async function voixApprise(id = 'noms') {
   const livre = await livreDe(id), v = lireVoix(id);
-  const g = [...(livre ? livre.g : []), ...(v ? v.series.flatMap((q) => q.g) : [])];
+  // une série livrée qui vient de cet appareil n'est pas comptée deux fois
+  const locales = v ? v.series.filter((q) => !(livre && livre.sources && livre.sources.includes(q.at))) : [];
+  const g = [...(livre ? livre.g : []), ...locales.flatMap((q) => q.g)];
   if (!g.length) return null;
-  const cle = (livre ? livre.fait : '') + (v ? v.series.map((q) => q.at).join() : '');
+  const cle = (livre ? livre.fait : '') + locales.map((q) => q.at).join();
   if (!voixCaches[id] || voixCaches[id].cle !== cle) voixCaches[id] = { cle, voix: new Voix(exemples(g)), seuil: 1.08 * Math.max(livre ? livre.loin : 0, v ? v.loin : 0) };
   return voixCaches[id];
 }

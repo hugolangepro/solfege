@@ -66,8 +66,9 @@ async def main():
             await pg.evaluate("() => window.__solfege.entendu('commandes', 'accords')"); await pg.wait_for_timeout(1500)
             await pg.evaluate("() => window.__solfege.entendu('commandes', 'stop')"); await pg.wait_for_timeout(700)
             m5 = await pg.evaluate(ETAT)
-            print('« stop » dans le chant sans voix de commandes →', m5['kind'], '| micro gardé pour la suite :', await pg.evaluate("() => window.__solfege.son !== null"))
+            print('« stop » dans le chant (voix de commandes livrée) →', m5['kind'], '| micro gardé pour la suite :', await pg.evaluate("() => window.__solfege.son !== null"))
             # enregistrement d'un vocabulaire
+            if (await pg.evaluate("() => window.__solfege.session.kind")) != 'ml': await pg.click('#quit'); await pg.wait_for_timeout(500)
             await pg.click('#systems [data-voc="accords"]'); await pg.wait_for_timeout(600)
             intro = (await pg.inner_text('#systems')).replace('\n', ' / ')
             await b.close()
