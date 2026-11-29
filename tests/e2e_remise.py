@@ -44,7 +44,7 @@ async def main():
             b, pg, errs = await ouvrir(p, base, 'ac=maj@0&synthese', w, 2)
             await pg.evaluate("() => { window.__gum = 0; const md = navigator.mediaDevices, g = md.getUserMedia.bind(md); md.getUserMedia = (c) => { window.__gum++; return g(c); }; }")
             await pg.click('#mainslibres'); await pg.wait_for_timeout(300)
-            await pg.click('#systems [data-ml="accords"]'); await pg.wait_for_timeout(6000)
+            await pg.click('#liste [data-exo="accords"]'); await pg.wait_for_timeout(6000)
             r = await pg.evaluate("() => ({ dits: window.__dits, notes: window.__notes, etat: window.__solfege.son.ctx.state, piste: window.__solfege.son.mic.piste && window.__solfege.son.mic.piste.readyState, alerte: document.getElementById('result').textContent, gum: window.__gum })")
             print('synthèse qui casse le son :', r, '| erreurs', errs)
             await pg.mouse.click(200, 300); await pg.wait_for_timeout(1500)

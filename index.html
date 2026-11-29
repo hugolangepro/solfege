@@ -51,11 +51,13 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
 #choix button.bon { color: #2E7A3C; }
 .icone { width: 44px; height: 44px; display: inline-grid; place-items: center; color: var(--soft); }
 .icone.grand { width: 96px; height: 96px; color: var(--ink); }
-#mainslibres { width: 56px; height: 56px; }
-.ml { display: flex; flex-direction: column; align-items: center; }
-.ml button { min-height: 48px; padding: 0 9px; font-size: 21px; }
-.ml .manque { color: var(--soft); }
-.ml .fait::after { content: ' ✓'; font-size: 15px; color: var(--soft); }
+/* Accueil : deux outils sous la liste. Mains libres est un état de l'accueil (les exercices qui demandent l'écran se
+   grisent), pas un autre écran. */
+#outils { display: flex; gap: 18px; align-items: flex-start; }
+#outils .icone { width: 56px; height: 56px; border-bottom: 2px solid transparent; }
+#mainslibres[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+#liste button:disabled, #outils button:disabled { color: var(--soft); opacity: 0.38; cursor: default; }
+#liste[data-famille="chant"] [data-f="reconnaissance"], #liste[data-famille="reconnaissance"] [data-f="chant"] { opacity: 0.38; }
 #apres { display: flex; gap: 22px; justify-content: center; margin-top: 10px; min-height: 44px; }
 .choice { display: flex; gap: 6px 22px; flex-wrap: wrap; justify-content: center; }
 .choice button { min-height: 44px; padding: 0 2px; color: var(--soft); border-bottom: 2px solid transparent; }
@@ -108,6 +110,27 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
 .etendue { display: flex; flex-direction: column; align-items: center; }
 .etendue .pas { gap: 0; margin-top: -8px; }
 .etendue .pas i { width: 18px; }
+
+/* Progrès : une semaine en sept points, une ligne par exercice travaillé (nom, tendance, justesse), puis le détail.
+   Une seule teinte : l'encre et le gris pour le passé, le crayon bleu pour le jour le plus récent et les jauges. */
+.jours { display: grid; grid-template-columns: repeat(7, 26px); gap: 5px 8px; justify-items: center; align-items: center; font-size: 13px; color: var(--soft); }
+.jours i { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--hair); }
+.jours i.fait { background: var(--ink); border-color: var(--ink); }
+.jours b { font-weight: 400; }
+.jours b.auj { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.tuiles { width: 100%; max-width: 380px; display: flex; flex-direction: column; align-items: center; }
+.tuiles .rubrique { margin: 10px 0 0; }
+.tuile { display: grid; grid-template-columns: 1fr 96px 3.4em; align-items: center; gap: 10px; width: 100%; min-height: 48px; text-align: left; font-size: 20px; }
+.tuile output, .jauges output { text-align: right; font-variant-numeric: tabular-nums; }
+.tuile svg, .tendance svg { display: block; overflow: visible; }
+.chiffre { margin: 0; font-size: 48px; line-height: 1; }
+.chiffre small { font-size: 17px; font-style: italic; color: var(--soft); margin-left: 8px; }
+.jauges { width: 100%; max-width: 380px; display: grid; grid-template-columns: max-content 1fr max-content; gap: 12px 12px; align-items: center; font-size: 18px; }
+.jauges .piste { height: 6px; border-radius: 3px; background: rgba(31, 78, 140, 0.16); }
+.jauges .piste i { display: block; height: 100%; min-width: 3px; background: var(--blue); border-radius: 0 3px 3px 0; }
+.jauges .pris { grid-column: 2 / 4; margin-top: -10px; font-size: 14px; font-style: italic; color: var(--soft); }
+.faibles { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; }
+.faibles svg { display: block; overflow: visible; }
 </style>
 </head>
 <body>
@@ -116,12 +139,15 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
   <nav id="liste" aria-label="Exercices">
     <p class="rubrique">Lecture</p>
     <div class="exos"><button type="button" data-exo="notes">Notes</button><button type="button" data-exo="noms">Intervalles</button></div>
-    <p class="rubrique">Chant</p>
-    <div class="exos"><button type="button" data-exo="intervalles">Intervalles</button><button type="button" data-exo="portee">Portée</button><button type="button" data-exo="accords">Accords</button><button type="button" data-exo="gammes">Gammes</button></div>
-    <p class="rubrique">Reconnaissance</p>
-    <div class="exos"><button type="button" data-exo="rIntervalles">Intervalles</button><button type="button" data-exo="rAccords">Accords</button><button type="button" data-exo="rGammes">Gammes</button></div>
+    <p class="rubrique" data-f="chant">Chant</p>
+    <div class="exos" data-f="chant"><button type="button" data-exo="intervalles">Intervalles</button><button type="button" data-exo="portee">Portée</button><button type="button" data-exo="accords">Accords</button><button type="button" data-exo="gammes">Gammes</button></div>
+    <p class="rubrique" data-f="reconnaissance">Reconnaissance</p>
+    <div class="exos" data-f="reconnaissance"><button type="button" data-exo="rIntervalles">Intervalles</button><button type="button" data-exo="rAccords">Accords</button><button type="button" data-exo="rGammes">Gammes</button></div>
   </nav>
-  <button type="button" id="mainslibres" class="icone" aria-label="Mains libres"></button>
+  <div id="outils">
+    <button type="button" id="mainslibres" class="icone" aria-label="Mains libres" aria-pressed="false"></button>
+    <button type="button" id="progres" class="icone" aria-label="Progrès"></button>
+  </div>
   <p id="msg" role="status"></p>
 </main>
 <main id="page" hidden>
@@ -159,7 +185,7 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
 <div id="sheet" role="dialog" aria-modal="true" aria-label="Réglages" hidden>
   <div id="sheet-bar">
     <button type="button" id="fermer" aria-label="Fermer les réglages">×</button>
-    <span>Réglages</span>
+    <span id="sheet-titre">Réglages</span>
   </div>
   <div id="reglages"></div>
 </div>

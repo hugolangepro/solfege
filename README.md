@@ -16,10 +16,16 @@ Adresse : https://hugolangepro.github.io/solfege/
 ## Mains libres
 
 Pour s'exercer sans regarder l'écran (en voiture, écouteurs). Mêmes noms qu'à l'accueil : Chant (Intervalles, Accords, Gammes)
-et Reconnaissance (Intervalles, Accords, Gammes) ; Lecture et Chant › Portée demandent l'écran et n'y sont pas. Entrées : l'icône d'écouteurs de l'accueil ; l'adresse `?mains-libres` ; la page `mains-libres/`, à
-ajouter à l'écran d'accueil pour une deuxième icône (sur iPhone, chaque icône a ses propres données : réglages et séries
-enregistrées ne sont pas partagés). Un toucher sur l'exercice est nécessaire au départ : iOS n'autorise le son et la voix
-qu'après un geste.
+et Reconnaissance (Intervalles, Accords, Gammes) ; Lecture et Chant › Portée demandent l'écran.
+
+Mains libres est un état de l'accueil, pas un autre écran : l'icône d'écouteurs l'active (elle se souligne), les exercices qui
+demandent l'écran se grisent, la ligne du bas dit la question en cours. L'activer ouvre le micro et lance le choix à la voix
+(« Chant ou reconnaissance ? », puis « Intervalles, accords ou gammes ? » : la famille choisie reste en encre, l'autre
+s'efface) ; toucher un exercice le lance en mains libres. La toucher à nouveau coupe le mode et rend le micro. Autres
+entrées : l'adresse `?mains-libres` ; la page `mains-libres/`, à ajouter à l'écran d'accueil pour une deuxième icône
+(sur iPhone, chaque icône a ses propres données : réglages et séries enregistrées ne sont pas partagés) ; l'accueil s'ouvre
+alors en mains libres et attend un toucher (iOS n'autorise le son qu'après un geste). La question est dite, redite une fois
+après quinze secondes, puis l'app écoute en silence. Progrès est grisé pendant le mode (l'accueil écoute).
 
 - L'app dit l'exercice avec des phrases enregistrées (voir « Voix » plus bas) ; on répond à voix haute ; un son dit juste (deux notes qui montent) ou faux
   (deux notes graves). En reconnaissance, au deuxième faux l'app dit la réponse ; sans réponse au bout de 8 s, l'exercice est rejoué.
@@ -28,28 +34,44 @@ qu'après un geste.
   (« chant » ou « reconnaissance », puis « intervalles », « accords » ou « gammes ») ; « stop » au choix finit le mode.
   Le mot « écoute » des séries de commandes enregistrées avant le 28 novembre (.4) vaut encore « reconnaissance ».
 - Le micro ignore ce que l'app joue ou dit (fenêtres de silence, plus 0,3 s d'écho).
-- Micro : un seul accès pour tout le mode, au premier exercice touché ; l'écran Mains libres, le menu vocal et les exercices
-  suivants gardent le même micro (× dans un exercice ramène à l'écran Mains libres ; × sur cet écran finit le mode et rend le
-  micro). L'app ne rouvre jamais le micro d'elle-même : sur iPhone, chaque réouverture redemande l'autorisation.
+- Micro : un seul accès pour tout le mode, à son activation ; l'accueil, le choix à la voix et les exercices gardent le même
+  micro (× ou « stop » dans un exercice ramène à l'accueil, qui écoute). Les réglages d'un exercice mains libres ne rendent
+  pas le micro. L'app ne rouvre jamais le micro d'elle-même : sur iPhone, chaque réouverture redemande l'autorisation.
 - Voix : la voix de synthèse de l'iPhone coupe le son de la page (le piano se tait, la capture du micro meurt). Les phrases
   sont donc des enregistrements (`voix/<clé>.mp3`, clé = texte sans accents ni ponctuation, `voix/index.json`), joués par le
   contexte audio du piano. Liste : `node outils/voix_phrases.mjs` (345 phrases → `outils/voix_phrases.tsv` et
   `outils/voix_mac.sh`) ; fabrication sur un Mac : `bash outils/voix_mac.sh` (voix française du système, Premium si
   installée) ; conversion : `python3 outils/voix_convertir.py dossier_des_wav version` (mp3 mono 24 kHz, silences coupés,
   volume égalisé). Une phrase absente passe par la synthèse, notée au journal. `?synthese` force la synthèse.
-  Hors ligne : les phrases sont mises en cache à l'ouverture de l'écran Mains libres (cache gardé d'une version à l'autre).
+  Hors ligne : les phrases sont mises en cache à l'activation du mode (cache gardé d'une version à l'autre).
+  Publiées le 29 novembre (.1) : 345 phrases, voix « Eddy » du Mac d'Hugo, 1,9 Mo.
 - Son gardé vivant : après chaque phrase, puis toutes les secondes, l'app vérifie que le contexte audio tourne (sinon elle le
   relance) et que le micro rend du son (piste vivante, non muette, son non nul pendant 4 s). Un micro mort ne se rouvre que sur
   un toucher : « Le micro ne répond plus. Touche l'écran. », avec le son faux. Journal dans le fichier de diagnostic. Tests :
   `tests/e2e_voix.py` (phrases enregistrées, un seul accès au micro), `tests/e2e_remise.py` (synthèse qui casse le son).
-- Vocabulaires à enregistrer sur l'écran Mains libres, rubrique « Enregistrer ma voix » : commandes (9 mots : encore, suivant, réponse, stop, chant, reconnaissance, intervalles, accords, gammes), noms d'accords (12, tels que
+- Vocabulaires (une série de plus : réglages d'un exercice mains libres › Ma voix) : commandes (9 mots : encore, suivant, réponse, stop, chant, reconnaissance, intervalles, accords, gammes), noms d'accords (12, tels que
   dits : majeur, mineur, augmenté, triade diminuée, sus 4, mineur 7, maj 7, 7, mineur maj 7, 6, semi-diminué, diminué), noms de
   gammes (12). Livrées depuis le 28 novembre (.6), faites des séries d'Hugo : `noms.json` (intervalles), `voix-commandes.json`,
   `voix-accords.json`, `voix-gammes.json` (`node outils/voix_modele.mjs <vocabulaire> sortie.json séries.wav`). Une série
   livrée qui vient de l'appareil (même instant `at`, liste `sources`) n'y est pas comptée deux fois. Les séries partagées par l'app pourront être livrées de la
   même façon (`livre` dans `VOCABS`).
-- Non vérifié sur iPhone : la voix de l'app quand le micro est ouvert, le son par Bluetooth (le micro des écouteurs ou de la
-  voiture peut faire passer le son en qualité téléphone), la reconnaissance dans le bruit d'une voiture.
+- Non vérifié sur iPhone : les phrases enregistrées avec le micro ouvert (le remède à la panne des versions .4 et .5), le son
+  par Bluetooth (le micro des écouteurs ou de la voiture peut faire passer le son en qualité téléphone), la reconnaissance
+  dans le bruit d'une voiture. Tests : `tests/e2e_mains.py`.
+
+## Progrès
+
+L'icône à côté des écouteurs, sur l'accueil. Tout vient des séances gardées sur l'appareil ; rien n'est envoyé.
+
+- En haut, les sept derniers jours : un point plein par jour travaillé, le nombre de jours et le temps.
+- Une ligne par exercice travaillé : nom, tendance (au plus douze jours travaillés, trait gris, le dernier jour en point
+  bleu), justesse du dernier jour. Un jour de moins de dix réponses (six au chant) est réuni au précédent.
+- Toucher une ligne : le chiffre du dernier jour, la tendance datée, le total sur trente jours (justesse, réponses, temps,
+  cadence pour la lecture de notes), puis « le moins sûr » : au plus six éléments à moins de 90 % (trois essais au moins),
+  en notation courte, avec une jauge et, s'il y en a une, la confusion revenue au moins deux fois (« pris pour C7 »). Pour
+  la lecture de notes, les notes les moins sûres sont dessinées sur leur portée, la justesse dessous.
+- Justesse : la première réponse compte (lecture, reconnaissance) ; au chant, un exercice réussi sans reprise ni aide.
+- Tests : `tests/e2e_progres.py` (séances fabriquées, chiffres comparés).
 
 ## Règles d'affichage (pour toute modification future)
 
@@ -89,12 +111,18 @@ L'app revalide ses fichiers à chaque ouverture : la nouvelle version arrive au 
 - Une page : identifiant, date, mode (`sol`, `fa`, `piano`), façon de répondre, notes justes, fausses, non entendues, durée de lecture, cadence, précision. Une note : `[clé (0 sol, 1 fa), position sur la portée (0 = ligne du bas), verdict (1 juste, 0 faux, -1 non entendue, null non lue), réponse (syllabe 0 à 6 à la voix, numéro MIDI au clavier), instant en ms]`.
 - La cadence se mesure entre la première et la dernière réponse : le temps de réaction avant la première note n'y entre pas.
 - Fichier de diagnostic : un WAV (16 kHz, mono) du son tel que l'app l'a reçu, suivi d'un bloc `sLFG` qui porte en JSON les notes attendues, les syllabes entendues, les verdicts, le navigateur et les réglages du micro. `node tests/diag.mjs fichier.wav` le relit et repasse le son dans le moteur.
-- Son des séances (Lecture › Notes › Réglages › Son des séances, à la voix seulement, actif par défaut) : le son des lectures à la
-  voix est gardé sur l'appareil (IndexedDB `solfege-son`) par morceaux de cinq minutes, chacun au format du fichier de diagnostic ;
-  12 morceaux au plus, les plus anciens partent. Les instants du JSON comptent depuis le début de la séance, `debut` donne celui du
-  morceau (en s). Un reste de moins de 20 s n'est pas gardé. « Partager » envoie tous les morceaux (feuille de partage d'iOS),
-  « Effacer » demande une confirmation. Rien ne quitte l'appareil sans ce partage. Ces fichiers servent à réentraîner le modèle des
-  notes ; ils ne vont jamais dans le dépôt. Pour tester le découpage : `?morceau=10` (morceaux de 10 s).
+- Son des séances (réglages de chaque exercice à la voix › Son des séances, un seul choix pour tous, actif par défaut) : le son
+  des séances à la voix — lecture de notes, lecture d'intervalles, reconnaissance en mains libres — est gardé sur l'appareil
+  (IndexedDB `solfege-son`) par morceaux de cinq minutes, chacun au format du fichier de diagnostic ;
+  12 morceaux au plus, les plus anciens partent. Les instants du JSON comptent depuis le début de la séance, dans le temps du
+  son ; `debut` donne celui du morceau (en s). Lecture d'intervalles : `questions` [instant, demi-tons attendus], `entendu`
+  [début, nom le plus proche, score, retenu, score du deuxième nom, fin]. Reconnaissance : `questions` [instant, ce qui
+  sonne], `entendu` [début, fin, vocabulaire, nom, score, score du deuxième, retenu], `seuils`. Un reste de moins de 20 s n'est pas gardé. « Partager » envoie tous les morceaux (feuille de partage d'iOS),
+  « Effacer » demande une confirmation. Rien ne quitte l'appareil sans ce partage. Ces fichiers servent à réentraîner la
+  reconnaissance ; ils ne vont jamais dans le dépôt public.
+- L'app n'apprend pas seule de ses propres réponses : mesuré le 29 novembre sur trois séries d'intervalles
+  (`node outils/voix_continu_eval.mjs`), cela dégrade (56 → 55 justes sur 61, 0 → 3 faux). La reconnaissance s'améliore par
+  des séries dites (étiquetées) et par réentraînement hors ligne, vérifié avant publication. Pour tester le découpage : `?morceau=10` (morceaux de 10 s).
 
 ## Fichiers
 

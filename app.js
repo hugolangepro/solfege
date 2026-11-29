@@ -6,7 +6,7 @@ import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-11-29.1';
+const VERSION = '2026-11-29.2';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -30,8 +30,8 @@ const DIAG_MAX = 16000 * (+params.get('morceau') || 300);   // son gardé : par 
 // ---------- préférences ----------
 const TOUS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const prefs = {
-  exo: 'notes', tenue: 700, courbe: true, accordsVus: ACCORDS.map((a) => a.id),
-  notes: { clef: 'sol', input: 'voix', sol: [-2, 10], fa: [-2, 10], garderSon: true },
+  exo: 'notes', tenue: 700, courbe: true, garderSon: true, accordsVus: ACCORDS.map((a) => a.id),
+  notes: { clef: 'sol', input: 'voix', sol: [-2, 10], fa: [-2, 10] },
   intervalles: { iv: TOUS.slice(), montant: true, descendant: true, depart: true },
   portee: { iv: TOUS.slice(), montant: true, descendant: true },
   accords: { types: ACCORDS.map((a) => a.id) },
@@ -47,6 +47,9 @@ try {
   for (const k of ['notes', 'intervalles', 'portee', 'accords', 'noms', 'gammes', 'rIntervalles', 'rAccords', 'rGammes']) if (lu[k] && typeof lu[k] === 'object') Object.assign(prefs[k], lu[k]);
   if (typeof lu.tenue === 'number') prefs.tenue = lu.tenue;
   if (typeof lu.courbe === 'boolean') prefs.courbe = lu.courbe;
+  // le son des séances : un seul choix pour tous les exercices à la voix (avant le 29 novembre, réglé dans la lecture de notes)
+  if (typeof lu.garderSon === 'boolean') prefs.garderSon = lu.garderSon; else if (lu.notes && lu.notes.garderSon === false) prefs.garderSon = false;
+  delete prefs.notes.garderSon;
   // un accord ajouté à la liste depuis la dernière visite est coché une fois dans les exercices d'accords ; ensuite, le choix est libre
   const vus = Array.isArray(lu.accordsVus) ? lu.accordsVus : ['maj', 'min', 'aug', 'dim', 'sus4', 'm7', 'maj7', '7', 'mMaj7', '6'];
   for (const a of ACCORDS) if (!vus.includes(a.id)) for (const k of ['accords', 'rAccords']) if (!prefs[k].types.includes(a.id)) prefs[k].types.push(a.id);
@@ -65,6 +68,7 @@ const ICONE = {
   ensemble: (t) => svg(tete(10.5, 18) + tete(10.5, 13.5) + tete(10.5, 9) + '<path d="M13 18V3.5"/>', t),
   suite: (t) => svg(tete(5, 18) + tete(12, 13) + tete(19, 8), t),
   suivant: (t) => svg('<path d="M5 12h14M13.5 6.5 19 12l-5.5 5.5"/>', t),
+  progres: (t) => svg('<path d="M4 4.5v15h16"/><path d="M7.5 15.5l3.5-4 3 2.5 4.5-6.5"/>', t),
   ecouteurs: (t) => svg('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6.5" rx="1.6"/><rect x="16.5" y="14" width="4" height="6.5" rx="1.6"/>', t),
 };
 
@@ -191,23 +195,23 @@ async function lancer(exo, opts = {}) {
   occupe = true; say('');
   try {
     arreter();
-    if (!['enreg', 'ml', 'menuML'].includes(exo)) { prefs.exo = exo; savePrefs(); }
+    if (!['enreg', 'menuML'].includes(exo)) { prefs.exo = exo; savePrefs(); }
     if (exo === 'notes') await startNotes();
     else if (exo === 'noms') await startNoms();
-    else if (exo === 'enreg') await startEnreg(opts.vocab || 'noms');
-    else if (exo === 'ml') await startMainsLibres();
+    else if (exo === 'enreg') await startEnreg(opts.vocab || 'noms', opts.retour);
     else if (exo === 'menuML') await startMenuML();
     else if (exo[0] === 'r') await startReco(exo, !!opts.mains);
     else await startChant(exo, !!opts.mains);
     $('result').textContent = ''; delete $('result').dataset.alerte;
+    if (navigator.wakeLock && !verrou) navigator.wakeLock.request('screen').then((l) => { verrou = l; }).catch(() => {});
+    if (S.kind === 'menuML') { show('home'); questionMenu(S); return; }   // le choix à la voix se fait sur l'accueil
     $('debug').hidden = !DEBUG; $('debug').textContent = '';
-    $('regler').hidden = ['enreg', 'ml', 'menuML'].includes(S.kind); $('aides').hidden = S.kind !== 'chant';
+    $('regler').hidden = S.kind === 'enreg'; $('aides').hidden = S.kind !== 'chant';
     const pl = $('aides').querySelector('[data-h="plaque"]'), ar = $('aides').querySelector('[data-h="arpege"]');
     pl.hidden = S.exo === 'gammes'; pl.innerHTML = ICONE.ensemble();
     ar.innerHTML = S.exo === 'gammes' ? ICONE.ecouter() : ICONE.suite(); ar.setAttribute('aria-label', S.exo === 'gammes' ? 'Écouter la gamme' : 'Les notes l\'une après l\'autre');
-    $('mic').hidden = direct(S) || S.input === 'toucher' || S.kind === 'ml'; $('clavier').hidden = !(S.kind === 'notes' && S.input === 'touches'); $('mic').disabled = S.kind === 'enreg'; $('mic').setAttribute('aria-pressed', 'false'); $('mic').setAttribute('aria-label', 'Couper le micro');
+    $('mic').hidden = direct(S) || S.input === 'toucher'; $('clavier').hidden = !(S.kind === 'notes' && S.input === 'touches'); $('mic').disabled = S.kind === 'enreg'; $('mic').setAttribute('aria-pressed', 'false'); $('mic').setAttribute('aria-label', 'Couper le micro');
     show('page'); render(); ligne(); levelLoop();
-    if (navigator.wakeLock && !verrou) navigator.wakeLock.request('screen').then((l) => { verrou = l; }).catch(() => {});
     if (S && !direct(S) && S.input !== 'toucher') {
       // aucun son reçu après trois secondes : le contexte audio attend un geste, une touche sur la page le relance
       const mine = S;
@@ -218,6 +222,8 @@ async function lancer(exo, opts = {}) {
     }
   } catch (e) {
     S = null; fermerSon(); show('home');
+    if (ML && exo === 'menuML') ML = false;                 // sans micro, pas de mains libres
+    majAccueil();
     say(e && e.name === 'NotAllowedError'
       ? 'Micro refusé. Autorise le micro pour ce site dans les réglages du navigateur, puis recommence.'
       : 'Démarrage impossible : ' + (e && e.message ? e.message : e));
@@ -231,7 +237,7 @@ function arreter() {
   s.over = true; clearTimeout(s.commitT); clearTimeout(s.nextT); clearTimeout(s.promptT); clearTimeout(s.relance);
   if (s.mains) taire();
   if (AU) { AU.sink = null; couper(AU.ctx); }
-  if (s.kind === 'notes' && s.garde && s.pcmN) ranger(s);
+  if (s.garde && s.pcmN) ranger(s);
   sauver(s);
   S = null;
 }
@@ -239,7 +245,7 @@ function quitter() {
   arreter(); fermerSon();
   if (verrou) { try { verrou.release(); } catch (e) { /* déjà libéré */ } verrou = null; }
   $('systems').className = ''; $('systems').innerHTML = '';
-  show('home');
+  show('home'); majAccueil();
 }
 
 // ---------- lecture de notes, sans fin ----------
@@ -280,7 +286,7 @@ async function startNotes() {
   const rec = new Recognizer(model, params.has('tau') ? { tau: +params.get('tau') } : {});
   const bypass = !model.gate || gateOff === gateKey(model);
   const s = { ...base, rec, model, heard: [], raw: [], bypass, pcm: [], pcmN: 0, level: 0, rate: au.ctx.sampleRate, tStart: 0, draw: DEBUG ? [] : null,
-    garde: r.garderSon !== false, debut: 0, partie: 0 };
+    garde: prefs.garderSon !== false, debut: 0, partie: 0 };
   s.suivi = new Suivi((i) => noteAt(s, i).cls);
   // sans filtre : les détections du modèle des syllabes seul et leur propre suivi, pour surveiller le filtre
   s.shadow = bypass ? null : new Suivi((i) => noteAt(s, i).cls);
@@ -318,8 +324,7 @@ function render() {
   if (S.kind === 'chant') { renderChant(); return; }
   if (S.kind === 'enreg') { renderEnreg(); return; }
   if (S.kind === 'noms') { renderNoms(); return; }
-  if (S.kind === 'ml') { renderML(); return; }
-  if (S.kind === 'menuML') { renderMenuML(); return; }
+  if (S.kind === 'menuML') { majAccueil(); return; }
   if (S.kind === 'reco') { renderReco(); return; }
   const t0 = performance.now();
   const { W, s, gap, nSys } = layout(), voix = S.input === 'voix';
@@ -537,16 +542,21 @@ function diagFile(s = S) {
   const commun = { app: VERSION, exercice: s.exo, at: s.at, ua: navigator.userAgent,
     installee: (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true,
     rate: s.rate, micro: AU ? AU.mic.info : null, tronque: s.pcmN >= DIAG_MAX, livraison: stats(AU && AU.lag),
-    mains: !!s.mains, journal: JOURNAL.slice(-200) };
+    mains: !!s.mains, journal: JOURNAL.slice(-200),
+    // ce morceau commence à `debut` secondes du début de la séance (une longue séance est gardée en morceaux de cinq minutes) ;
+    // les instants de `questions` et `entendu` comptent depuis le début de la séance, dans le temps du son
+    debut: s.debut || 0 };
   let meta;
   if (s.kind === 'enreg') {
     // par mot affiché : instant d'affichage (ms depuis le début du son), mot
     meta = { ...commun, vocabulaire: s.vocab, periode: PROMPT_MS, phrases: s.journal };
   } else if (s.kind === 'noms') {
     // par énoncé entendu : instant (ms), nom le plus proche, distance, 1 s'il a été retenu
-    meta = { ...commun, seuil: s.seuil, exemples: s.voix.ex.length, entendu: s.entendu };
+    // par énoncé entendu : début (ms), nom le plus proche, score, 1 s'il a été retenu, score du deuxième nom, fin (ms) ; par question : instant (ms), demi-tons
+    meta = { ...commun, seuil: s.seuil, exemples: s.voix.ex.length, reglages: s.r, entendu: s.entendu, questions: s.questions || [], reponses: s.v.map((q) => [q.v, q.cls + 1, q.st, Math.round(q.time * 1000)]) };
   } else if (s.kind === 'reco' || s.kind === 'menuML') {
-    meta = { ...commun, reglages: s.r || null, reponses: (s.v || []).map((q) => [q.v, q.rep, Math.round((q.time || 0) * 1000)]) };
+    meta = { ...commun, reglages: s.r || null, reponses: (s.v || []).map((q) => [q.v, q.rep, Math.round((q.time || 0) * 1000)]), questions: s.questions || [], entendu: s.entendu || [],
+      seuils: Object.fromEntries(Object.entries(s.vocs || {}).map(([id, v]) => [id, Math.round(v.seuil * 100) / 100])) };
   } else if (s.kind === 'chant') {
     meta = { ...commun, tol: TOL, tenue: s.hold.holdMs, reglages: s.r,
       // par exercice chanté : ce qui était demandé, temps (ms), écart médian de chaque note (cents), réécoutes
@@ -563,7 +573,6 @@ function diagFile(s = S) {
       filtre: s.model.gate ? { tau: s.rec.tau, coupe: s.bypass, cle: gateKey(s.model) } : null,
       brut: (s.bypass ? [] : s.raw).map((c) => [Math.round(c.time * 1000), SYLLABES[c.cls], Math.round(c.conf * 100) / 100]),
       verdicts: verdictsDe(s, 0, lus(s)).map((q) => (q ? q.v : null)),
-      // ce morceau commence à `debut` secondes du début de la séance (une longue séance est gardée en morceaux de cinq minutes)
       debut: s.debut || 0 };
   }
   const json = new TextEncoder().encode(JSON.stringify(meta));
@@ -578,7 +587,8 @@ function diagFile(s = S) {
   return new File([buf], `solfege-${s.exo}-${s.at.replace(/[:.]/g, '-')}${s.partie ? `-${s.partie + 1}` : ''}.wav`, { type: 'audio/wav' });
 }
 // ---------- son des séances gardé sur l'appareil ----------
-// Pour réentraîner la reconnaissance des notes : le son des séances de lecture à la voix, avec ce qui était écrit et ce que
+// Pour réentraîner la reconnaissance : le son des séances à la voix (lecture de notes, lecture d'intervalles, reconnaissance
+// en mains libres), avec ce qui était écrit ou joué et ce que
 // l'app a entendu, est gardé sur l'appareil (12 morceaux de cinq minutes au plus, les plus anciens partent). Rien ne quitte
 // l'appareil sans passer par le partage, dans les réglages.
 const SONS_MAX = 12;
@@ -899,11 +909,11 @@ async function startNoms() {
   }
   const au = await ouvrirSon(), appris = await voixApprise('noms');
   if (!appris) { await startEnreg('noms'); return; }             // ni voix livrée ni série apprise : on commence par enregistrer
-  const s = { ...base, input: 'voix', voix: appris.voix, seuil: appris.seuil, ecoute: new Ecoute(), rate: au.ctx.sampleRate, pcm: [], pcmN: 0 };
+  const s = { ...base, input: 'voix', voix: appris.voix, seuil: appris.seuil, ecoute: new Ecoute(), rate: au.ctx.sampleRate, pcm: [], pcmN: 0, garde: prefs.garderSon !== false, debut: 0, partie: 0, questions: [] };
   s.ecoute.onEnonce = (u) => onNom(s, u);
   au.lag = DEBUG ? [] : null;
   S = s;
-  au.sink = (y) => { if (s.over) return; s.ecoute.push(DEBUG ? garder(s, y) : y); s.level = s.ecoute.niveau; };
+  au.sink = (y) => { if (s.over) return; s.ecoute.push(DEBUG || s.garde ? garder(s, y) : y); s.level = s.ecoute.niveau; };
   suivantNom();
 }
 // Deux notes à la suite, dans la clé choisie ; ?nm= impose les premiers intervalles, en demi-tons (tests).
@@ -912,6 +922,7 @@ function suivantNom() {
   const clef = s.r.clef === 'deux' ? (Math.random() < 0.5 ? 'sol' : 'fa') : s.r.clef === 'fa' ? 'fa' : 'sol';
   const q = tirerPortee(f ? { iv: [f], montant: true, descendant: true } : { iv: s.r.iv, montant: true, descendant: true, alterations: !!s.r.alterations }, Math.random, s.it, clef);
   s.it = { ...q, clef }; s.etat = 'attend'; s.premier = null; s.faux = new Set(); s.bon = null;
+  if (s.questions && s.questions.length < 5000) s.questions.push([s.ecoute.trame * 10, q.st]);   // instant dans le son (ms), demi-tons attendus
   renderNoms();
 }
 // Un énoncé vient d'être entendu. Trop loin de tout exemple : ce n'est pas un nom, rien ne se passe. Le bon nom grise les
@@ -919,7 +930,7 @@ function suivantNom() {
 function onNom(sess, u) {
   if (sess !== S || S.over || S.pause || S.muet || S.etat === 'ok' || u.t1 - u.t0 > 2.5) return;
   const r = S.voix.classer(traits(u.c)), retenu = r.dist <= S.seuil && r.autre >= 1.03 * r.dist;
-  if (S.entendu.length < 5000) S.entendu.push([Math.round(u.t0 * 1000), NOMS[r.cls], Math.round(r.dist * 100) / 100, retenu ? 1 : 0]);
+  if (S.entendu.length < 5000) S.entendu.push([Math.round(u.t0 * 1000), NOMS[r.cls], Math.round(r.dist * 100) / 100, retenu ? 1 : 0, Math.round(r.autre * 100) / 100, Math.round(u.t1 * 1000)]);
   if (DEBUG) $('debug').textContent = `v${VERSION} · ${S.rate} Hz · ${S.voix.ex.length} exemples · entendu : ${NOMS[r.cls]} à ${r.dist.toFixed(2)} (seuil ${S.seuil.toFixed(2)}, autre nom à ${r.autre.toFixed(2)})${retenu ? '' : ' · écarté'}`;
   if (!retenu) return;
   const juste = r.cls + 1 === S.it.st;
@@ -977,8 +988,8 @@ async function startReco(exo, mains = false) {
   if (mains) {
     await preparerVoix(s, ['commandes', VOC_RECO[exo]]);
     s.ecoute = new Ecoute(); s.ecoute.onEnonce = (u) => entendre(s, u);
-    Object.assign(s, { pcm: [], pcmN: 0, rate: au.ctx.sampleRate });
-    au.sink = (y) => { if (s.over) return; s.ecoute.push(DEBUG ? garder(s, y) : y); s.level = s.ecoute.niveau; };
+    Object.assign(s, { pcm: [], pcmN: 0, rate: au.ctx.sampleRate, garde: prefs.garderSon !== false, debut: 0, partie: 0, questions: [], entendu: [] });
+    au.sink = (y) => { if (s.over) return; s.ecoute.push(DEBUG || s.garde ? garder(s, y) : y); s.level = s.ecoute.niveau; };
     S = s;
     direPuis(s, `Reconnaissance ${DE[{ rIntervalles: 'intervalles', rAccords: 'accords', rGammes: 'gammes' }[exo]]}.`).then((ok) => { if (ok) suivantReco(); });
     return;
@@ -1001,6 +1012,7 @@ function suivantReco() {
   }
   it.quoi.push(it.jeu);
   s.it = it; s.etat = 'attend'; s.premier = null; s.faux = new Set(); s.bon = null; s.ecoutes = 0; s.attend = false; s.erreurs = 0;
+  if (s.questions && s.questions.length < 5000) s.questions.push([s.ecoute.trame * 10, it.quoi]);   // instant dans le son (ms), ce qui sonne
   renderReco(); jouerReco();
   if (s.mains) relancer(s);
 }
@@ -1043,9 +1055,9 @@ function renderReco() {
   $('systems').innerHTML = b('rejouer', ICONE.ecouter(48), 'Réécouter', 'grand') + choixHTML(liste) + `<div id="apres">${apres}</div>`;
 }
 
-async function startEnreg(vocab = 'noms') {
+async function startEnreg(vocab = 'noms', retour = null) {
   const au = await ouvrirSon(), at = new Date().toISOString();
-  const s = { kind: 'enreg', exo: vocab === 'noms' ? 'noms' : vocab, vocab, input: 'voix', phase: 'intro', pcm: [], pcmN: 0, journal: [], liste: [], i: -1, level: 0, rate: au.ctx.sampleRate,
+  const s = { kind: 'enreg', exo: vocab === 'noms' ? 'noms' : vocab, vocab, retour, input: 'voix', phase: 'intro', pcm: [], pcmN: 0, journal: [], liste: [], i: -1, level: 0, rate: au.ctx.sampleRate,
     over: false, pause: false, at, id: nouvelId(at) };
   S = s;
   au.sink = (y) => {
@@ -1265,6 +1277,7 @@ function alerterMicro(s, e) {
   if (s.alerte) return;
   s.alerte = true; noter(`micro sans réponse (${e})`);
   $('result').textContent = 'Le micro ne répond plus. Touche l\'écran.'; $('result').dataset.alerte = '1';
+  if (s.kind === 'menuML') majAccueil();
   bip('faux');
 }
 setInterval(() => {
@@ -1272,7 +1285,7 @@ setInterval(() => {
   if (!s || !s.mains || s.over || s.pause || s.muet || parle || remise || document.hidden || !AU || !AU.micro) return;
   const e = etatMicro(4000);
   if (e === 'ok') {
-    if (s.alerte) { s.alerte = false; $('result').textContent = ''; delete $('result').dataset.alerte; }
+    if (s.alerte) { s.alerte = false; $('result').textContent = ''; delete $('result').dataset.alerte; if (s.kind === 'menuML') majAccueil(); }
     return;
   }
   const now = performance.now();
@@ -1303,8 +1316,10 @@ let classerML = function (s, u, garder) {
   for (const id of Object.keys(garder)) {
     const v = s.vocs && s.vocs[id];
     if (!v) continue;
-    const r = v.voix.classer(f, -1, garder[id]);
-    if (r.cls !== -1 && r.dist <= v.seuil && r.autre >= 1.03 * r.dist && (!best || r.dist < best.dist)) best = { id, cls: r.cls, dist: r.dist };
+    const r = v.voix.classer(f, -1, garder[id]), retenu = r.cls !== -1 && r.dist <= v.seuil && r.autre >= 1.03 * r.dist;
+    // par énoncé et par vocabulaire : début et fin dans le son (ms), vocabulaire, nom le plus proche, score, score du deuxième nom, 1 s'il est retenu
+    if (s.entendu && s.entendu.length < 5000) s.entendu.push([Math.round(u.t0 * 1000), Math.round(u.t1 * 1000), id, r.cls, Math.round(r.dist * 100) / 100, Math.round(r.autre * 100) / 100, retenu ? 1 : 0]);
+    if (retenu && (!best || r.dist < best.dist)) best = { id, cls: r.cls, dist: r.dist };
   }
   if (DEBUG && best) $('debug').textContent = `v${VERSION} · entendu : ${best.id} ${best.cls} à ${best.dist.toFixed(2)}`;
   return best;
@@ -1385,28 +1400,30 @@ function commande(s, c) {
     else if (c === 'suivant') suivant();
   }
 }
-// « stop » dans un exercice : on revient au choix de l'exercice à la voix. Au choix, « stop » finit le mode.
-function finExercice(s) { taire(); lancer(s.vocs && s.vocs.commandes ? 'menuML' : 'ml'); }
+// « stop » dans un exercice : on revient à l'accueil, au choix de l'exercice à la voix. Au choix, « stop » finit le mode.
+function finExercice() { taire(); lancer('menuML'); }
 
-async function startMainsLibres() {
-  if (AU && !AU.micro) fermerSon();                       // le micro ouvert par un exercice mains libres reste ouvert
-  if (AU) AU.sink = null;
-  chargerVoix().then(() => chaufferVoix());
-  const pret = {};
-  for (const id of ['noms', 'commandes', 'accords', 'gammes']) pret[id] = !!(await voixApprise(id));
-  S = { kind: 'ml', exo: 'ml', input: 'toucher', pret, over: false, pause: false };
-  $('systems').className = 'dire';
+// Mains libres est un état de l'accueil : même fenêtre, les exercices qui demandent l'écran se grisent. L'activer ouvre le
+// micro (un seul accès pour tout le mode) et lance le choix à la voix ; toucher un exercice le lance en mains libres.
+let ML = params.has('mains-libres');
+const ML_OK = ML_EXOS.flatMap(([, l]) => l.map(([exo]) => exo));
+const QUESTIONS = ['Chant ou reconnaissance ?', 'Intervalles, accords ou gammes ?'];
+function majAccueil() {
+  const menu = S && S.kind === 'menuML' ? S : null;
+  $('home').classList.toggle('ml', ML);
+  $('mainslibres').setAttribute('aria-pressed', String(ML));
+  for (const b of $('liste').querySelectorAll('button[data-exo]')) b.disabled = ML && !ML_OK.includes(b.dataset.exo);
+  $('progres').disabled = ML;                             // en mains libres l'accueil écoute : pas de lecture à l'écran
+  $('liste').dataset.famille = menu && menu.niveau === 2 ? (menu.famille === 'chant' ? 'chant' : 'reconnaissance') : '';
+  if (ML) say(menu ? (menu.alerte ? 'Le micro ne répond plus. Touche l\'écran.' : QUESTIONS[menu.niveau - 1]) : 'Touche un exercice, ou l\'écran pour choisir à la voix.');
 }
-function renderML() {
-  const p = S.pret, ok = (exo) => (VOC_RECO[exo] ? p[VOC_RECO[exo]] : true);
-  let h = `<div class="ml">${ICONE.ecouteurs(56)}`;
-  for (const [titre, liste] of ML_EXOS) {
-    h += `<p class="rubrique">${titre}</p><div class="exos">${liste.map(([exo, t]) => `<button type="button" data-ml="${exo}"${ok(exo) ? '' : ` class="manque" aria-label="${t} : voix à enregistrer"`}>${t}</button>`).join('')}</div>`;
-  }
-  h += `<p class="rubrique">Enregistrer ma voix</p><div class="exos">${[['commandes', 'Commandes'], ['accords', 'Accords'], ['gammes', 'Gammes']].map(([v, t]) => `<button type="button" data-voc="${v}" class="${p[v] ? 'fait' : 'manque'}">${t}</button>`).join('')}</div></div>`;
-  const gris = ML_EXOS.some(([, l]) => l.some(([exo]) => !ok(exo)));
-  h += `<p class="consigne">Touche un exercice, puis tout passe par la voix.${gris ? ' En gris : ta voix est à enregistrer d\'abord (une série de trois minutes).' : ''} ${p.commandes ? '« Stop » pour changer d\'exercice.' : 'Pour dire « encore », « suivant », « réponse » ou « stop », enregistre les commandes.'}</p>`;
-  $('systems').style.gap = '18px'; $('systems').innerHTML = h;
+function basculerML() {
+  if (occupe) return;
+  if (ML) { ML = false; taire(); quitter(); say(''); return; }
+  ML = true; majAccueil();
+  chargerVoix().then(() => chaufferVoix());
+  if (!voixPrete()) debloquerVoix();
+  lancer('menuML');
 }
 // Choix de l'exercice à la voix : « chant » ou « reconnaissance », puis « intervalles », « accords » ou « gammes ».
 async function startMenuML() {
@@ -1416,21 +1433,20 @@ async function startMenuML() {
   s.ecoute.onEnonce = (u) => entendre(s, u);
   au.sink = (y) => { if (s.over) return; s.ecoute.push(y); s.level = s.ecoute.niveau; };
   S = s;
-  $('systems').className = 'dire';
-  questionMenu(s);
 }
-function questionMenu(s) {
-  render();
-  direPuis(s, s.niveau === 1 ? 'Chant ou reconnaissance ?' : 'Intervalles, accords ou gammes ?');
+// La question est dite, puis redite une fois après quinze secondes sans réponse ; ensuite l'app écoute en silence.
+function questionMenu(s, redite = false) {
+  majAccueil();
+  direPuis(s, QUESTIONS[s.niveau - 1]);
   clearTimeout(s.relance);
-  s.relance = setTimeout(() => { if (S === s && !s.over) questionMenu(s); }, 15000);
+  if (!redite) s.relance = setTimeout(() => { if (S === s && !s.over) questionMenu(s, true); }, 15000);
 }
 function entendreMenu(s, u) {
   if (u.t1 - u.t0 > 2) return;
   const admis = s.niveau === 1 ? ['chant', 'reconnaissance', 'écoute', 'stop'] : ['intervalles', 'accords', 'gammes', 'stop'];   // « écoute » : séries d'avant
   const r = classerML(s, u, { commandes: (c) => admis.includes(c) });
   if (!r) return;
-  if (r.cls === 'stop') { clearTimeout(s.relance); dire('Fin du mode mains libres.').then(() => { if (S === s) lancer('ml'); }); return; }
+  if (r.cls === 'stop') { clearTimeout(s.relance); dire('Fin du mode mains libres.').then(() => { if (S === s) { ML = false; quitter(); say(''); } }); return; }
   if (s.niveau === 1) { s.famille = r.cls; s.niveau = 2; questionMenu(s); return; }
   const exo = s.famille !== 'chant' ? { intervalles: 'rIntervalles', accords: 'rAccords', gammes: 'rGammes' }[r.cls] : r.cls;
   if (VOC_RECO[exo] && !s.vocs[VOC_RECO[exo]]) { dire(`Il faut d'abord enregistrer ta voix pour les ${r.cls}.`); return; }
@@ -1439,10 +1455,149 @@ function entendreMenu(s, u) {
 }
 // Tests : un mot reconnu, sans passer par le micro.
 function entendreMenuTest(s, cls) { const garde = classerML; classerML = () => ({ id: 'commandes', cls, dist: 0 }); try { entendreMenu(s, { t0: 0, t1: 0.5, c: [] }); } finally { classerML = garde; } }
-function renderMenuML() {
-  const q = S.niveau === 1 ? 'Chant ou reconnaissance ?' : 'Intervalles, accords ou gammes ?';
-  $('systems').style.gap = '18px';
-  $('systems').innerHTML = `<div class="ml">${ICONE.ecouteurs(56)}</div><p class="mot">${q}</p><p class="consigne">« Stop » pour finir.</p>`;
+// ---------- progrès ----------
+// Tout vient des séances gardées sur l'appareil (solfege.sessions). Par exercice : la justesse par jour travaillé (un jour de
+// moins de dix réponses est réuni au précédent), le dernier jour en chiffre, et sur trente jours ce qui est le moins sûr.
+// Justesse : la première réponse compte (lecture, reconnaissance) ; au chant, un exercice réussi sans reprise ni aide.
+const EXOS = [['Lecture', [['notes', 'Notes'], ['noms', 'Intervalles']]], ['Chant', [['intervalles', 'Intervalles'], ['portee', 'Portée'], ['accords', 'Accords'], ['gammes', 'Gammes']]],
+  ['Reconnaissance', [['rIntervalles', 'Intervalles'], ['rAccords', 'Accords'], ['rGammes', 'Gammes']]]];
+const CHANTS = ['intervalles', 'portee', 'accords', 'gammes'];
+const jourDe = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dureeDite = (s) => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+// Une séance gardée → { exo, t, jour, n, ok, dur (s), items: [{ cle, ok, rep }] }, ou null si elle n'est pas lisible.
+function seanceLue(r) {
+  try {
+    const t = Date.parse(r.at);
+    if (!r || isNaN(t)) return null;
+    const exo = ['sol', 'fa', 'piano', 'deux'].includes(r.mode) ? 'notes' : r.mode, base = { exo, t, jour: jourDe(new Date(t)) };
+    if (exo === 'notes') {
+      const items = (r.notes || []).filter((q) => q[2] === 1 || q[2] === 0).map((q) => ({ cle: `${q[0]}:${q[1]}`, ok: q[2] === 1 }));
+      const n = (r.ok || 0) + (r.faux || 0);
+      return { ...base, n, ok: r.ok || 0, dur: r.dur || 0, rate: r.rate || 0, items };
+    }
+    const it = r.items || [];
+    if (exo === 'noms') return { ...base, n: it.length, ok: it.filter((q) => q[1]).length, dur: it.length ? it[it.length - 1][3] / 1000 : 0, items: it.map((q) => ({ cle: q[0], ok: !!q[1], rep: q[2] })) };
+    if (exo[0] === 'r') {
+      const cle = (q) => (exo === 'rIntervalles' ? Math.abs(q[0][1] - q[0][0]) : q[0][0]), rep = (v) => (exo === 'rIntervalles' && /^\d+$/.test(String(v)) ? +v : v);
+      return { ...base, n: it.length, ok: it.filter((q) => q[1]).length, dur: it.length ? it[it.length - 1][3] / 1000 : 0, items: it.map((q) => ({ cle: cle(q), ok: !!q[1], rep: rep(q[2]) })) };
+    }
+    if (CHANTS.includes(exo)) {
+      const cle = (q) => (exo === 'intervalles' ? Math.abs(q[0][1] - q[0][0]) : exo === 'portee' ? Math.abs((midiOf(q[0][1][0]) + q[0][1][1]) - (midiOf(q[0][0][0]) + q[0][0][1])) : q[0][0]);
+      const items = it.map((q) => ({ cle: cle(q), ok: !q[4] && !q[5] }));
+      return { ...base, n: items.length, ok: items.filter((q) => q.ok).length, dur: it.reduce((a, q) => a + (q[1] || 0), 0) / 1000, items };
+    }
+  } catch (e) { /* séance d'un format inconnu */ }
+  return null;
+}
+function seancesLues() {
+  let a = [];
+  try { a = JSON.parse(localStorage.getItem('solfege.sessions') || '[]'); } catch (e) { /* stockage indisponible */ }
+  return (Array.isArray(a) ? a : []).map(seanceLue).filter((q) => q && q.n > 0);
+}
+const pct = (ok, n) => (n ? Math.round(100 * ok / n) : 0);
+function bilanDe(exo, seances, now = Date.now()) {
+  const mes = seances.filter((q) => q.exo === exo).sort((a, b) => a.t - b.t);
+  if (!mes.length) return null;
+  const jours = [], seuil = CHANTS.includes(exo) ? 6 : 10;
+  for (const q of mes) {
+    const d = jours[jours.length - 1];
+    if (d && d.jour === q.jour) { d.n += q.n; d.ok += q.ok; continue; }
+    if (d && (d.n < seuil || q.n < seuil && mes.filter((x) => x.jour === q.jour).reduce((a, x) => a + x.n, 0) < seuil)) { d.n += q.n; d.ok += q.ok; d.jour = q.jour; d.t = q.t; continue; }
+    jours.push({ jour: q.jour, t: q.t, n: q.n, ok: q.ok });
+  }
+  const mois = mes.filter((q) => q.t >= now - 30 * 864e5), par = new Map();
+  for (const q of mois) for (const it of q.items) {
+    const a = par.get(it.cle) || { cle: it.cle, n: 0, ok: 0, pris: new Map() };
+    a.n += 1; if (it.ok) a.ok += 1; else if (it.rep !== undefined && it.rep !== null && it.rep !== 'réponse' && it.rep !== 'suivant') a.pris.set(it.rep, (a.pris.get(it.rep) || 0) + 1);
+    par.set(it.cle, a);
+  }
+  // le moins sûr d'abord : au moins trois essais et moins de 90 %, classés par justesse puis par nombre d'essais ;
+  // « pris pour » : la mauvaise réponse la plus fréquente, si elle est revenue au moins deux fois
+  const faibles = [...par.values()].filter((a) => a.n >= 3 && pct(a.ok, a.n) < 90).map((a) => {
+    const [pris, fois] = [...a.pris].filter(([r]) => String(r) !== String(a.cle)).sort((x, y) => y[1] - x[1])[0] || [];
+    return { cle: a.cle, n: a.n, acc: pct(a.ok, a.n), pris: fois >= 2 ? pris : undefined };
+  }).sort((a, b) => a.acc - b.acc || b.n - a.n);
+  const dernier = jours[jours.length - 1], n30 = mois.reduce((a, q) => a + q.n, 0), ok30 = mois.reduce((a, q) => a + q.ok, 0);
+  const lus = mois.filter((q) => q.rate), cadence = exo === 'notes' && lus.length ? Math.round(lus.reduce((a, q) => a + q.rate * q.n, 0) / lus.reduce((a, q) => a + q.n, 0)) : null;
+  return { exo, points: jours.slice(-12).map((d) => ({ jour: d.jour, acc: pct(d.ok, d.n), n: d.n })), acc: pct(dernier.ok, dernier.n), acc30: n30 ? pct(ok30, n30) : null, n30,
+    dur30: mois.reduce((a, q) => a + q.dur, 0), seances30: mois.length, cadence, faibles };
+}
+function semaine(seances, now = Date.now()) {
+  const jours = [];
+  for (let k = 6; k >= 0; k--) { const d = new Date(now - k * 864e5); jours.push({ jour: jourDe(d), lettre: 'dlmmjvs'[d.getDay()], fait: false, auj: k === 0 }); }
+  let dur = 0;
+  for (const q of seances) { const j = jours.find((x) => x.jour === q.jour); if (j) { j.fait = true; dur += q.dur; } }
+  return { jours, n: jours.filter((j) => j.fait).length, dur };
+}
+// Tendance : au plus douze jours travaillés, trait gris ; le dernier jour porte un point bleu. Le chiffre à côté est ce point.
+function tendanceSVG(points, W = 96, H = 26, dates = false) {
+  const v = points.map((q) => q.acc), lo = Math.min(...v), hi = Math.max(...v), mil = (lo + hi) / 2, demi = Math.max(10, (hi - lo) / 2) * 1.15;
+  const m = 5, x = (i) => (points.length > 1 ? m + i * (W - 2 * m) / (points.length - 1) : W - m), y = (a) => r2(H / 2 - (a - mil) / demi * (H / 2 - m));
+  const dit = (j) => { const [, mo, d] = j.split('-'); return `${+d} ${['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][+mo - 1]}`; };
+  const fin = points.length - 1;
+  let o = points.length > 1 ? `<polyline points="${points.map((q, i) => `${r2(x(i))},${y(q.acc)}`).join(' ')}" fill="none" stroke="${SOFT}" stroke-opacity="0.6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>` : '';
+  o += `<circle cx="${r2(x(fin))}" cy="${y(v[fin])}" r="4" fill="${BLUE}" stroke="#F5F1E6" stroke-width="2"/>`;
+  if (dates) o += points.map((q, i) => `<circle cx="${r2(x(i))}" cy="${y(q.acc)}" r="11" fill="transparent"><title>${dit(q.jour)} : ${q.acc} % (${q.n})</title></circle>`).join('');
+  const label = `Justesse par jour travaillé : ${points.map((q) => `${q.acc} %`).join(', ')}`;
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${o}</svg>`
+    + (dates && points.length > 1 ? `<div class="compte" style="display:flex;justify-content:space-between;width:${W}px"><span>${dit(points[0].jour)}</span><span>${dit(points[fin].jour)}</span></div>` : '');
+}
+function etiquette(exo, cle) {
+  if (['noms', 'rIntervalles', 'intervalles', 'portee'].includes(exo)) return INTERVALLES[cle] ? INTERVALLES[cle].court : String(cle);
+  if (exo === 'accords' || exo === 'rAccords') return ACCORDS.some((a) => a.id === cle) ? chiffrage(0, cle) : String(cle);
+  return GAMMES.some((g) => g.id === cle) ? gammeCourt(cle) : String(cle);
+}
+// Lecture de notes : les notes les moins sûres, dessinées sur leur portée, la justesse dessous.
+function porteeFaibles(clef, liste) {
+  const s = 9, ps = liste.map((q) => q.p), haut = Math.max(8, ...ps), bas = Math.min(0, ...ps);
+  const yb = r2((haut / 2 + 1.2) * s), W = Math.round(8.5 * s + (liste.length - 1) * 4.2 * s), H = Math.round(yb + (-bas / 2 + 1.2) * s + 20);
+  const notes = porteeChant(liste.map((q) => ({ p: q.p, alt: 0 })), liste.map(() => INK), -1, W, s, yb, clef);
+  const textes = liste.map((q, i) => `<text x="${r2(6.6 * s + i * 4.2 * s)}" y="${H - 4}" text-anchor="middle" font-size="13" fill="${SOFT}" style="font-variant-numeric: tabular-nums">${q.acc} %</text>`).join('');
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Notes les moins sûres en ${CLEFS[clef].nom} : ${liste.map((q) => `${SYLLABES[noteInfo(clef, q.p).cls]} ${q.acc} %`).join(', ')}">${notes}${textes}</svg>`;
+}
+let progresVue = null;                                    // null (fermé), 'liste' ou l'exercice détaillé
+function ouvrirProgres(exo = null) {
+  const seances = seancesLues(), sem = semaine(seances);
+  progresVue = exo || 'liste';
+  let h = '', titre = 'Progrès';
+  if (!exo) {
+    h += `<div class="jours" role="img" aria-label="${sem.n} jour${sem.n > 1 ? 's' : ''} travaillé${sem.n > 1 ? 's' : ''} sur les sept derniers">${sem.jours.map((j) => `<b${j.auj ? ' class="auj"' : ''}>${j.lettre}</b>`).join('')}${sem.jours.map((j) => `<i${j.fait ? ' class="fait"' : ''}></i>`).join('')}</div>`;
+    h += `<p class="compte">${sem.n ? `${sem.n} jour${sem.n > 1 ? 's' : ''} sur 7 · ${dureeDite(sem.dur)}` : 'Rien cette semaine'}</p>`;
+    let lignes = '';
+    for (const [rubrique, liste] of EXOS) {
+      const faits = liste.map(([e, nom]) => [e, nom, bilanDe(e, seances)]).filter((q) => q[2]);
+      if (!faits.length) continue;
+      lignes += `<p class="rubrique">${rubrique}</p>` + faits.map(([e, nom, b]) => `<button type="button" class="tuile" data-p="${e}" aria-label="${rubrique}, ${nom} : ${b.acc} %"><span>${nom}</span>${tendanceSVG(b.points)}<output>${b.acc} %</output></button>`).join('');
+    }
+    h += lignes ? `<div class="tuiles">${lignes}</div>` : '<p class="consigne">Les séances s\'inscriront ici.</p>';
+  } else {
+    const [rubrique, liste] = EXOS.find(([, l]) => l.some(([e]) => e === exo)), b = bilanDe(exo, seances), chant = CHANTS.includes(exo);
+    titre = `${rubrique} · ${liste.find(([e]) => e === exo)[1]}`;
+    h += `<p class="chiffre">${b.acc} %<small>${chant ? 'du premier coup' : 'justes'}, dernier jour</small></p>`;
+    h += `<div class="tendance">${tendanceSVG(b.points, 280, 56, true)}</div>`;
+    if (b.acc30 !== null) h += `<p class="compte">30 jours : ${b.acc30} % · ${b.n30} ${exo === 'notes' ? 'notes' : chant ? 'exercices' : 'réponses'} · ${dureeDite(b.dur30)}${b.cadence ? ` · ${b.cadence} justes par minute` : ''}</p>`;
+    const faibles = b.faibles.slice(0, 6);
+    if (faibles.length) {
+      h += '<p class="rubrique">Le moins sûr, sur 30 jours</p>';
+      if (exo === 'notes') {
+        h += '<div class="faibles">' + [0, 1].map((bit) => {
+          const l = faibles.filter((q) => +q.cle.split(':')[0] === bit).map((q) => ({ p: +q.cle.split(':')[1], acc: q.acc })).sort((a, c) => a.p - c.p);
+          return l.length ? porteeFaibles(bit ? 'fa' : 'sol', l) : '';
+        }).join('') + '</div>';
+      } else {
+        h += '<div class="jauges">' + faibles.map((q) => `<span>${etiquette(exo, q.cle)}</span><div class="piste" role="img" aria-label="${q.acc} % sur ${q.n}"><i style="width:${q.acc}%"></i></div><output>${q.acc} %</output>`
+          + (q.pris !== undefined ? `<span class="pris">le plus souvent pris pour ${etiquette(exo, q.pris)}</span>` : '')).join('') + '</div>';
+      }
+    }
+  }
+  $('sheet-titre').textContent = titre; $('sheet').setAttribute('aria-label', titre);
+  $('reglages').innerHTML = h;
+  $('sheet').hidden = false; $('sheet').scrollTop = 0;
+}
+function fermerProgres() {
+  if (progresVue && progresVue !== 'liste') { ouvrirProgres(); return; }   // du détail, on revient à la liste
+  progresVue = null; $('sheet').hidden = true;
+  $('sheet-titre').textContent = 'Réglages'; $('sheet').setAttribute('aria-label', 'Réglages');
 }
 
 // ---------- réglages ----------
@@ -1466,7 +1621,6 @@ function reglagesHTML() {
     h += rang('Étendue', (r.clef === 'deux' ? ['sol', 'fa'] : [r.clef]).map(etendueHTML).join(''));
     h += rang('Réponse', radios('notes.input', [['voix', 'À la voix'], ['touches', 'Au toucher'], ...(navigator.requestMIDIAccess ? [['midi', 'Clavier MIDI']] : [])], r.input));
     if (r.input === 'midi' && !midi.inputs().length) h += `<p class="consigne">${midi.refus ? 'Accès MIDI refusé par le navigateur.' : 'Aucun clavier MIDI détecté. Branche-le : la lecture reste à la voix en attendant.'}</p>`;
-    if (r.input === 'voix') h += rang('Son des séances', coches('notes', [['garderSon', 'Garder pour améliorer la reconnaissance']], (v) => !!r[v]) + '<div id="sons" class="sons"></div>');
   } else if (e === 'noms') {
     h += rang('Réponse', radios('noms.reponse', [['voix', 'À la voix'], ['toucher', 'Au toucher']], r.reponse));
     h += rang('', coches('noms', [['alterations', 'Dièses et bémols']], (v) => !!r[v]));
@@ -1506,15 +1660,22 @@ function reglagesHTML() {
       + `<button type="button" data-a="pas" data-k="tenue" data-v="1" aria-label="Tenue plus longue"${t < 2000 ? '' : ' disabled'}>+</button></div>`);
     h += rang('', coches('courbe', [['courbe', 'Courbe de la voix']], () => prefs.courbe));
   }
+  if (S.garde !== undefined) h += rang('Son des séances', coches('garderSon', [['garderSon', 'Garder pour améliorer la reconnaissance']], () => prefs.garderSon) + '<div id="sons" class="sons"></div>');
+  if (S.mains) {
+    // la voix de l'app est livrée ; une série de plus, dite dans les conditions du moment, l'affine
+    const voc = VOC_RECO[e];
+    h += rang('Ma voix : une série de plus', `<div class="choice"><button type="button" data-a="voc" data-v="commandes">Commandes</button>${voc ? `<button type="button" data-a="voc" data-v="${voc}">${{ noms: 'Intervalles', accords: 'Accords', gammes: 'Gammes' }[voc]}</button>` : ''}</div>`);
+  }
   if (DEBUG && S && S.pcm && S.pcmN) h += '<button type="button" id="share" data-a="part">Partager l\'audio de la séance</button>';
   return h;
 }
 function ouvrirReglages() {
   if (!S || occupe) return;
   S.pause = true; clearTimeout(S.promptT);
-  if (AU) { couper(AU.ctx); if (S.kind !== 'enreg') AU.mic.coupe(); }
+  if (AU) { couper(AU.ctx); if (S.kind !== 'enreg' && !S.mains) AU.mic.coupe(); }
+  if (S.mains) taire();
   if (S.kind === 'enreg' && S.phase === 'dire') S.phase = 'intro';     // une série interrompue est à refaire
-  if (S.kind === 'notes' && S.garde && S.pcmN) ranger(S);              // ce qui a été lu jusqu'ici est partageable tout de suite
+  if (S.garde && S.pcmN) ranger(S);                                    // ce qui a été dit jusqu'ici est partageable tout de suite
   avant = JSON.stringify(prefs);
   $('reglages').innerHTML = reglagesHTML();
   $('sheet').hidden = false;
@@ -1523,8 +1684,8 @@ function ouvrirReglages() {
 async function fermerReglages() {
   $('sheet').hidden = true;
   if (!S) return;
-  if (JSON.stringify(prefs) !== avant) { savePrefs(); lancer(S.exo); return; }
-  if (AU && !S.muet && S.input !== 'toucher' && !direct(S)) { try { await AU.mic.rouvre(); } catch (e) { quitter(); say('Micro refusé.'); return; } }
+  if (JSON.stringify(prefs) !== avant) { savePrefs(); lancer(S.exo, S.mains ? { mains: true } : {}); return; }
+  if (AU && !S.muet && S.input !== 'toucher' && !direct(S) && !AU.mic.ouvert) { try { await AU.mic.rouvre(); } catch (e) { quitter(); say('Micro refusé.'); return; } }
   S.pause = false;
   if (S.kind === 'notes' && S.rec) S.tStart = S.rec.time;               // ce qui a été dit pendant les réglages ne compte pas
   if (S.kind === 'chant') { if (S.phase === 'tenu') suivant(); else { S.j = 0; S.cents = []; playRef(); } }
@@ -1538,12 +1699,15 @@ function reglage(b) {
     if (!b.dataset.sur) { b.dataset.sur = '1'; b.textContent = 'Effacer : sûr ?'; return; }
     sonEffacer().catch(() => {}).then(majSons); return;
   }
-  if (a === 'serie') { $('sheet').hidden = true; savePrefs(); lancer('enreg', { vocab: 'noms' }); return; }
+  if (a === 'serie') { $('sheet').hidden = true; savePrefs(); lancer('enreg', { vocab: 'noms', retour: 'noms' }); return; }
+  if (a === 'voc') { $('sheet').hidden = true; savePrefs(); lancer('enreg', { vocab: v, retour: S.exo }); return; }
   if (a === 'set') {
     const [e, c] = k.split('.'); prefs[e][c] = v;
     if (k === 'notes.input' && v === 'midi') midi.open().catch(() => { midi.refus = true; }).then(() => { if (!$('sheet').hidden) $('reglages').innerHTML = reglagesHTML(); });
   } else if (a === 'tog' && k === 'courbe') {
     prefs.courbe = !prefs.courbe;
+  } else if (a === 'tog' && k === 'garderSon') {
+    prefs.garderSon = !prefs.garderSon;
   } else if (a === 'tog') {
     const [e, c] = k.split('.'), r = prefs[e];
     if (c) {                                                            // liste : intervalles ou accords, il en reste toujours un
@@ -1590,7 +1754,20 @@ const midi = {
 modelP = fetch('model.json').then((r) => { if (!r.ok) throw new Error('modèle vocal introuvable'); return r.json(); }).then(loadModel);
 modelP.catch((e) => say('Chargement impossible : ' + e.message));
 if (navigator.requestMIDIAccess) { if (prefs.notes.input === 'midi') midi.open().catch(() => {}); } else if (prefs.notes.input === 'midi') prefs.notes.input = 'voix';
-$('liste').addEventListener('click', (e) => { const b = e.target.closest('button[data-exo]'); if (b) lancer(b.dataset.exo); });
+$('liste').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-exo]');
+  if (!b || b.disabled) return;
+  if (!ML) { lancer(b.dataset.exo); return; }
+  if (!voixPrete()) debloquerVoix();
+  taire(); lancer(b.dataset.exo, { mains: true });
+});
+// Accueil en mains libres : un toucher hors des boutons lance le choix à la voix, ou répare le son s'il s'est arrêté.
+$('home').addEventListener('click', (e) => {
+  if (!ML || occupe || e.target.closest('button')) return;
+  if (!S) { if (!voixPrete()) debloquerVoix(); lancer('menuML'); return; }
+  if (AU && AU.ctx.state !== 'running') AU.ctx.resume().catch(() => {});
+  if (S.kind === 'menuML' && etatMicro(4000) !== 'ok') remettreSon('toucher', true);
+});
 $('clavier').addEventListener('pointerdown', (e) => {
   const k = e.target.closest('[data-t]');
   if (!k) return;
@@ -1607,7 +1784,9 @@ document.addEventListener('keydown', (e) => {
   onTouche(i);
 });
 $('mainslibres').innerHTML = ICONE.ecouteurs(36);
-$('mainslibres').addEventListener('click', () => lancer('ml'));
+$('progres').innerHTML = ICONE.progres(36);
+$('progres').addEventListener('click', () => { if (!occupe && !S) ouvrirProgres(); });
+$('mainslibres').addEventListener('click', basculerML);
 // cinq touches rapides sur le titre : active ou coupe le mode diagnostic (son partageable, syllabes entendues)
 let taps = [];
 document.querySelector('h1').addEventListener('click', () => {
@@ -1619,24 +1798,23 @@ document.querySelector('h1').addEventListener('click', () => {
   }
 });
 $('quit').addEventListener('click', () => {
-  if (S && (S.mains || S.kind === 'menuML')) { taire(); lancer('ml'); return; }   // le micro reste ouvert pour l'exercice suivant
+  if (S && S.kind === 'enreg' && S.retour) { lancer(S.retour, ML ? { mains: true } : {}); return; }
+  if (ML && S && (S.mains || S.kind === 'enreg')) { taire(); lancer('menuML'); return; }   // retour à l'accueil, le micro reste ouvert pour la suite
   quitter();
 });
 $('regler').addEventListener('click', ouvrirReglages);
 $('mic').addEventListener('click', micro);
 $('aides').addEventListener('click', (e) => { const b = e.target.closest('button[data-h]'); if (b) aide(b.dataset.h); });
-$('fermer').addEventListener('click', fermerReglages);
-$('reglages').addEventListener('click', (e) => { const b = e.target.closest('button[data-a]'); if (b && !b.disabled) reglage(b); });
+$('fermer').addEventListener('click', () => (progresVue ? fermerProgres() : fermerReglages()));
+$('reglages').addEventListener('click', (e) => {
+  const p = e.target.closest('button[data-p]');
+  if (p) { ouvrirProgres(p.dataset.p); return; }
+  const b = e.target.closest('button[data-a]'); if (b && !b.disabled) reglage(b);
+});
 $('systems').addEventListener('click', (e) => {
   if (!S || S.over || S.pause) return;
   // chant : toucher l'exercice rejoue la note de départ, et l'on reprend à la première note
   if (S.kind === 'chant' && S.phase === 'vise') { S.replays += 1; S.j = 0; S.cents = []; S.fauxJ = -1; playRef(); return; }
-  if (S.kind === 'ml') {
-    const m = e.target.closest('button[data-ml]'), v = e.target.closest('button[data-voc]');
-    if (m) { const voc = VOC_RECO[m.dataset.ml]; if (voc && !S.pret[voc]) { lancer('enreg', { vocab: voc }); return; } if (!voixPrete()) debloquerVoix(); lancer(m.dataset.ml, { mains: true }); }
-    else if (v) lancer('enreg', { vocab: v.dataset.voc });
-    return;
-  }
   const c = e.target.closest('button[data-r]');
   if (c) { repondre(c.dataset.r); return; }
   const b = e.target.closest('button[data-e]');
@@ -1647,7 +1825,7 @@ $('systems').addEventListener('click', (e) => {
     return;
   }
   if (b && S.kind === 'enreg') {
-    if (b.dataset.e === 'go') serie(); else if (b.dataset.e === 'imp') $('import').click(); else if (b.dataset.e === 'exo') lancer(S.vocab === 'noms' ? 'noms' : 'ml'); else shareAudio();
+    if (b.dataset.e === 'go') serie(); else if (b.dataset.e === 'imp') $('import').click(); else if (b.dataset.e === 'exo') lancer(S.retour || (ML ? 'menuML' : 'noms'), ML && S.retour ? { mains: true } : {}); else shareAudio();
   }
 });
 $('page').addEventListener('click', () => {
@@ -1673,6 +1851,7 @@ document.addEventListener('visibilitychange', () => {
   quitter();
 });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
-// ?mains-libres (deuxième icône, raccourci) : on arrive sur l'écran Mains libres
-if (params.has('mains-libres')) lancer('ml');
-window.__solfege = { VERSION, prefs, sonListe, journal: JOURNAL, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };
+// ?mains-libres (deuxième icône, raccourci) : l'accueil s'ouvre en mains libres ; le premier toucher ouvre le micro
+chargerVoix();
+majAccueil();
+window.__solfege = { VERSION, prefs, sonListe, journal: JOURNAL, bilanDe, seancesLues, semaine, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };
