@@ -1,5 +1,5 @@
 // Le réseau d'abord, en revalidant chaque fichier : une mise à jour arrive dès l'ouverture suivante. Le cache sert hors ligne.
-const CACHE = 'solfege-v21';
+const CACHE = 'solfege-v22';
 // Phrases de la voix (voix/) : le cache d'abord, gardé d'une version à l'autre ; un nouveau jeu de phrases change de nom.
 const VOIX = 'solfege-voix-1';
 const CORE = ['./', 'index.html', 'app.js', 'engine.js', 'pitch.js', 'chant.js', 'portee.js', 'piano.js', 'noms.js', 'glyphs.js', 'worklet-2.js', 'model.json', 'noms.json', 'voix-commandes.json', 'voix-accords.json', 'voix-gammes.json', 'voix/index.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/mains-180.png', 'icons/mains-192.png', 'mains-libres/index.html',

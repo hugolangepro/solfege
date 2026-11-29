@@ -33,7 +33,16 @@ après quinze secondes, puis l'app écoute en silence. Progrès est grisé penda
 - Commandes : « encore », « suivant », « réponse », « stop ». « Stop » ramène au choix de l'exercice à la voix
   (« chant » ou « reconnaissance », puis « intervalles », « accords » ou « gammes ») ; « stop » au choix finit le mode.
   Le mot « écoute » des séries de commandes enregistrées avant le 28 novembre (.4) vaut encore « reconnaissance ».
-- Le micro ignore ce que l'app joue ou dit (fenêtres de silence, plus 0,3 s d'écho).
+- Le micro ignore ce que l'app joue ou dit, par fenêtres. Depuis le 29 novembre (.4), un énoncé qui déborde d'une fenêtre
+  n'est plus jeté : son début est coupé, le reste est classé s'il dure un quart de seconde. La fenêtre d'une question
+  s'arrête 0,25 s après l'attaque de la dernière note (0,56 s au moins) : une réponse dite vite compte. Si le micro capte
+  le piano (niveau monté de plus de 12 dB sur le fond pendant que l'app joue seule : haut-parleur, voiture), la fenêtre
+  couvre tout le son plus 0,3 s, comme avant ; le journal le note. Simulation (`/tmp`, non gardée) sur une série d'Hugo,
+  sans piano capté : l'ancienne règle perdait 30 à 37 réponses sur 44, même dites 1,2 s après la deuxième note.
+- Sons de réponse (juste, faux, déclic de note tenue) : dans tous les exercices, mains libres ou non, deux fois plus forts
+  qu'avant. Lecture de notes : son d'erreur seulement, au toucher et au clavier MIDI ; aucun à la voix (le micro
+  l'entendrait). Un exercice au toucher ouvre le son, sans micro, au premier son.
+- À voir avec le son des séances : un bruit qui n'est pas un mot est souvent pris pour un nom (seuil large).
 - Micro : un seul accès pour tout le mode, à son activation ; l'accueil, le choix à la voix et les exercices gardent le même
   micro (× ou « stop » dans un exercice ramène à l'accueil, qui écoute). Les réglages d'un exercice mains libres ne rendent
   pas le micro. L'app ne rouvre jamais le micro d'elle-même : sur iPhone, chaque réouverture redemande l'autorisation.

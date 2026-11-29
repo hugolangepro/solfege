@@ -53,6 +53,18 @@ async def main():
             await pg.evaluate("() => window.__solfege.entendu('commandes', 'suivant')"); await pg.wait_for_timeout(200)
             e7 = await pg.evaluate(ETAT)
             print('commandes : « encore » → réécoutes', e6['ecoutes'], '| « suivant » →', e7['v'][-1], '| erreurs', errs)
+            # réponse dite vite : la fenêtre s'arrête 0,25 s après l'attaque de la deuxième note (écart 0,6 s → 0,85 s) ; un énoncé
+            # commencé 0,3 s après cette note est gardé presque entier ; un énoncé tout entier pendant le son n'est pas une réponse
+            await pg.evaluate("() => window.__solfege.entendu('commandes', 'suivant')")
+            vite = await pg.evaluate("""async () => {
+              const attendre = (t) => new Promise(r => setTimeout(r, Math.max(0, t - performance.now())));
+              await new Promise(r => setTimeout(r, 60));
+              const f = window.__solfege.fenetres().slice(-1)[0], T0 = f[0], u = (ms) => ({ t0: 0, t1: ms / 1000, c: new Array(Math.round(ms / 10) + 10) });
+              await attendre(T0 + 1000); const pendant = window.__solfege.partDite(u(400));          // dit de 0,28 à 0,68 s : pendant le son
+              await attendre(T0 + 1620); const apres = window.__solfege.partDite(u(400));            // dit de 0,90 à 1,30 s
+              await attendre(T0 + 2600); const tard = window.__solfege.partDite(u(400));             // dit de 1,88 à 2,28 s
+              return { fenetre: Math.round(f[1] - f[0]), pendant: pendant && pendant.length, vite: apres && apres.length, tard: tard && tard.length, sur: 50 }; }""")
+            print('réponse dite vite [fenêtre ms, trames gardées] :', vite, '| erreurs', errs)
             # réglages en mains libres : le micro n'est pas rendu ; « Ma voix » propose une série de plus
             await pg.click('#regler'); await pg.wait_for_timeout(200)
             r = await pg.evaluate("() => ({ voix: Array.from(document.querySelectorAll('#reglages [data-a=\"voc\"]')).map(b => b.textContent), micro: window.__solfege.son.mic.ouvert })")

@@ -6,7 +6,7 @@ import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-11-29.3';
+const VERSION = '2026-11-29.4';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -427,6 +427,7 @@ function onTouche(cls) {
   if (!S || S.over || S.pause || S.kind !== 'notes' || S.input !== 'touches') return;
   const n = noteAt(S, S.k);
   S.v[S.k] = { v: cls === n.cls ? 'ok' : 'faux', cls, time: (performance.now() - S.t0) / 1000 };
+  if (cls !== n.cls) bip('faux');
   S.k += 1;
   render(); ligne(); jalon(S);
 }
@@ -434,6 +435,7 @@ function onMidiNote(note) {
   if (!S || S.over || S.pause || S.kind !== 'notes' || S.input !== 'midi') return;
   const n = noteAt(S, S.k);
   S.v[S.k] = { v: note === n.midi ? 'ok' : 'faux', midi: note, time: (performance.now() - S.t0) / 1000 };
+  if (note !== n.midi) bip('faux');
   S.k += 1;
   render(); ligne(); jalon(S);
 }
@@ -770,7 +772,6 @@ function playRef() {
 function reprise() {
   const s = S;
   s.reprises += 1; s.fauxJ = s.j; s.j = 0; s.cents = [];
-  if (!s.mains) { playRef(); return; }
   bip('faux'); s.phase = 'ecoute'; s.listenFrom = Infinity; renderChant();
   setTimeout(() => { if (S === s && !s.over) playRef(); }, 450);
 }
@@ -818,8 +819,8 @@ function onPitch(sess, q) {
   }
   S.cents.push(Math.round(r.median) || 0);
   S.j += 1; S.hold.reset(); S.track = []; S.part = 0; S.tNote = now;
-  if (S.j < S.it.cibles.length) { if (S.mains) bip('note'); renderChant(); return; }
-  if (S.mains) bip('juste');
+  if (S.j < S.it.cibles.length) { bip('note'); renderChant(); return; }
+  bip('juste');
   S.n += 1;
   S.results.push({ quoi: S.it.quoi, ms: Math.round(now - S.tVise), cents: S.cents, replays: S.replays, reprises: S.reprises, aides: S.aides });
   S.phase = 'tenu'; renderChant(); ligne();
@@ -988,15 +989,17 @@ function suivantNom() {
 // notes et amène l'intervalle suivant ; un autre nom les met en rouge jusqu'à la bonne réponse. Seule la première réponse compte.
 function onNom(sess, u) {
   if (sess !== S || S.over || S.pause || S.muet || S.etat === 'ok' || u.t1 - u.t0 > 2.5) return;
-  const r = S.voix.classer(traits(u.c)), retenu = r.dist <= S.seuil && r.autre >= 1.03 * r.dist;
+  const c = partDite(u);                                  // sans ce que le micro a capté des sons de l'app
+  if (!c) return;
+  const r = S.voix.classer(traits(c)), retenu = r.dist <= S.seuil && r.autre >= 1.03 * r.dist;
   if (S.entendu.length < 5000) S.entendu.push([Math.round(u.t0 * 1000), NOMS[r.cls], Math.round(r.dist * 100) / 100, retenu ? 1 : 0, Math.round(r.autre * 100) / 100, Math.round(u.t1 * 1000)]);
   if (DEBUG) $('debug').textContent = `v${VERSION} · ${S.rate} Hz · ${S.voix.ex.length} exemples · entendu : ${NOMS[r.cls]} à ${r.dist.toFixed(2)} (seuil ${S.seuil.toFixed(2)}, autre nom à ${r.autre.toFixed(2)})${retenu ? '' : ' · écarté'}`;
   if (!retenu) return;
   const juste = r.cls + 1 === S.it.st;
   if (S.premier === null) { S.premier = juste; S.v.push({ v: juste ? 'ok' : 'faux', cls: r.cls, st: S.it.st, time: (performance.now() - S.t0) / 1000 }); }
-  if (!juste) { S.etat = 'faux'; renderNoms(); ligne(); return; }
+  if (!juste) { S.etat = 'faux'; renderNoms(); ligne(); bip('faux'); return; }
   S.etat = 'ok'; S.n += 1;
-  renderNoms(); ligne();
+  renderNoms(); ligne(); bip('juste');
   if (S.v.length % 16 === 0) sauver(S);
   S.nextT = setTimeout(() => { if (S === sess && !S.over) suivantNom(); }, S.premier ? ENCHAINE_MS : APRES_ERREUR_MS);
 }
@@ -1028,10 +1031,10 @@ function repondre(val) {
     s.premier = juste;
     s.v.push({ v: juste ? 'ok' : 'faux', rep: val, cls: +val - 1, st: s.it.st, quoi: s.it.quoi, ecoutes: s.ecoutes || 0, time: (performance.now() - s.t0) / 1000 });
   }
-  if (!juste) { s.faux.add(String(val)); s.etat = 'faux'; render(); ligne(); return; }
+  if (!juste) { s.faux.add(String(val)); s.etat = 'faux'; render(); ligne(); bip('faux'); return; }
   s.etat = 'ok'; s.bon = String(val); s.n += 1;
   if (s.kind === 'reco' && s.premier === false) s.attend = true;
-  render(); ligne();
+  render(); ligne(); bip('juste');
   if (s.v.length % 16 === 0) sauver(s);
   if (s.attend) return;
   s.nextT = setTimeout(() => { if (S === s && !s.over) (s.kind === 'noms' ? suivantNom : suivantReco)(); }, s.premier ? ENCHAINE_MS : APRES_ERREUR_MS);
@@ -1048,7 +1051,7 @@ async function startReco(exo, mains = false) {
     await preparerVoix(s, ['commandes', VOC_RECO[exo]]);
     s.ecoute = new Ecoute(); s.ecoute.onEnonce = (u) => entendre(s, u);
     Object.assign(s, { pcm: [], pcmN: 0, rate: au.ctx.sampleRate, garde: prefs.garderSon !== false, debut: 0, partie: 0, questions: [], entendu: [] });
-    au.sink = (y) => { if (s.over) return; s.ecoute.push(DEBUG || s.garde ? garder(s, y) : y); s.level = s.ecoute.niveau; };
+    au.sink = (y) => { if (s.over) return; s.ecoute.push(DEBUG || s.garde ? garder(s, y) : y); s.level = s.ecoute.niveau; mesurerFuite(s); };
     S = s;
     direPuis(s, `Reconnaissance ${DE[{ rIntervalles: 'intervalles', rAccords: 'accords', rGammes: 'gammes' }[exo]]}.`).then((ok) => { if (ok) suivantReco(); });
     return;
@@ -1090,7 +1093,7 @@ async function jouerNotes(notes, jeu) {
   couper(AU.ctx);
   notes.forEach((m, i) => jouer(AU.ctx, S.banc, m, mel ? dur : 1.8, mel ? 0.9 : 0.9 / Math.sqrt(n), mel ? i * pas : 0));
   const total = (mel ? (n - 1) * pas + dur : 1.8) * 1000;
-  if (S.mains) bloquer(total);
+  if (S.mains) bloquerQuestion(S, total, mel ? (n - 1) * pas * 1000 : 0);
   return total;
 }
 const jouerReco = (jeu) => jouerNotes(S.it.notes, jeu || S.it.jeu);
@@ -1198,8 +1201,33 @@ const ML_EXOS = [['Chant', [['intervalles', 'Intervalles'], ['accords', 'Accords
 const DE = { intervalles: 'd\'intervalles', accords: 'd\'accords', gammes: 'de gammes' };
 let bloques = [], parle = false;
 // Fenêtre où le micro est ignoré : piano, voix de l'app, sons (plus 0,3 s d'écho).
-function bloquer(ms) { const t = performance.now(); bloques = bloques.filter(([, b]) => b > t - 15000); bloques.push([t, t + ms + 300]); }
-const bloque = (a, b) => parle || bloques.some(([x, y]) => x < b && y > a);
+function bloquer(ms, queue = 300) { const t = performance.now(), f = [t, t + ms + queue]; bloques = bloques.filter(([, b]) => b > t - 15000); bloques.push(f); return f; }
+// Ce que le micro a pu capter de l'app n'est pas une réponse. Un énoncé qui déborde d'une fenêtre où l'app jouait n'est plus
+// jeté : son début est coupé jusqu'à la fin de la fenêtre, et ce qui reste est classé s'il dure un quart de seconde au moins.
+// Une réponse dite vite après la dernière note compte donc. Rend les trames à classer, ou null.
+function partDite(u) {
+  if (parle) return null;
+  const fin = performance.now() - 320, debut = fin - (u.t1 - u.t0) * 1000;   // l'énoncé est rendu 0,32 s après sa fin
+  let y = 0;
+  for (const [a, b] of bloques) if (a < fin && b > debut - 150) y = Math.max(y, b);
+  if (!y) return u.c;
+  const c = u.c.slice(Math.max(0, Math.ceil((y - (debut - 80)) / 10)));      // une trame par centième ; l'énoncé garde 0,08 s d'avance
+  return c.length >= 25 ? c : null;
+}
+// La fenêtre d'une question jouée s'arrête un quart de seconde après l'attaque de la dernière note (0,56 s au moins) : on
+// peut répondre dès qu'on l'a entendue. Sauf si le micro capte le piano (haut-parleur du téléphone, voiture) : le niveau
+// monte alors de plus de 12 dB sur le fond pendant que l'app joue seule, et la fenêtre couvre tout le son, comme avant.
+function bloquerQuestion(s, total, dernier) {
+  const court = Math.max(560, dernier + 250), f = bloquer(court, 0), fond = s.ecoute ? s.ecoute.fond : null;
+  if (fond === null) { f[1] = f[0] + total + 300; return; }
+  const m = { fin: f[1] - 30, max: -Infinity };
+  s.fuite = m;
+  setTimeout(() => {
+    if (s.fuite === m) s.fuite = null;
+    if (m.max > fond + 12) { f[1] = f[0] + total + 300; if (!s.fuiteVue) { s.fuiteVue = true; noter(`le micro capte le piano (+${Math.round(m.max - fond)} dB) : réponses attendues après le son`); } }
+  }, court - 20);
+}
+const mesurerFuite = (s) => { const m = s.fuite; if (m && performance.now() < m.fin) { const db = 20 * Math.log10(s.ecoute.niveau + 1e-7); if (db > m.max) m.max = db; } };
 // iOS n'autorise la voix de l'app qu'après un premier énoncé lancé par un toucher : on en lance un, vide, au toucher.
 function debloquerVoix() { try { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch (e) { /* voix absente */ } }
 function taire() {
@@ -1366,15 +1394,19 @@ setInterval(() => {
   s.remiseT = now;
   remettreSon(`veille (${e})`).then(() => { if (S === s && !s.over) { const e2 = etatMicro(4000); if (e2 !== 'ok') alerterMicro(s, e2); } });
 }, 1000);
-// Sons : juste (deux notes qui montent), faux (deux notes graves qui descendent), note tenue (petit déclic).
+// Sons : juste (deux notes qui montent), faux (deux notes graves qui descendent), note tenue (petit déclic). Dans tous les
+// exercices, mains libres ou non ; la lecture de notes n'a que le son d'erreur, au toucher et au clavier MIDI (à la voix, le
+// micro l'entendrait, et une note par demi-seconde ne laisse pas la place à un son par note).
 function bip(type) {
-  if (!AU || AU.ctx.state === 'closed') return;
+  // un exercice au toucher n'a pas encore de son : il s'ouvre (sans micro) au premier besoin
+  if (!AU || AU.ctx.state === 'closed') { const s = S; ouvrirSon(false).then(() => { if (S === s && AU) bip(type); }).catch(() => {}); return; }
+  if (AU.ctx.state !== 'running') AU.ctx.resume().catch(() => {});
   const ctx = AU.ctx, t = ctx.currentTime + 0.01;
   const notes = type === 'juste' ? [[1318.5, 0, 0.09], [1760, 0.09, 0.16]] : type === 'faux' ? [[311.1, 0, 0.14], [233.1, 0.14, 0.24]] : [[1975.5, 0, 0.05]];
   for (const [f, d, l] of notes) {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type === 'faux' ? 'triangle' : 'sine'; o.frequency.value = f;
-    g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(type === 'note' ? 0.06 : 0.16, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0008, t + d + l);
+    g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(type === 'note' ? 0.12 : 0.3, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0008, t + d + l);
     o.connect(g); g.connect(ctx.destination); o.start(t + d); o.stop(t + d + l + 0.02);
   }
   bloquer(450);
@@ -1382,9 +1414,9 @@ function bip(type) {
 async function preparerVoix(s, ids) { s.vocs = {}; for (const id of ids) { const v = await voixApprise(id); if (v) s.vocs[id] = v; } }
 // Un énoncé entendu : le nom le plus proche parmi ceux admis à cet instant (garder : vocabulaire → filtre), ou rien.
 let classerML = function (s, u, garder) {
-  const fin = performance.now() - 320, debut = fin - (u.t1 - u.t0) * 1000 - 150;
-  if (bloque(debut, fin)) return null;
-  const f = traits(u.c);
+  const c = partDite(u);
+  if (!c) return null;
+  const f = traits(c);
   let best = null;
   for (const id of Object.keys(garder)) {
     const v = s.vocs && s.vocs[id];
@@ -2018,4 +2050,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) envo
 // ?mains-libres (deuxième icône, raccourci) : l'accueil s'ouvre en mains libres ; le premier toucher ouvre le micro
 chargerVoix();
 majAccueil();
-window.__solfege = { VERSION, prefs, sonListe, sonGarder, ENVOI, appareil, journal: JOURNAL, bilanDe, seancesLues, semaine, notesPar, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };
+window.__solfege = { VERSION, prefs, sonListe, sonGarder, ENVOI, appareil, journal: JOURNAL, partDite, fenetres: () => bloques, bilanDe, seancesLues, semaine, notesPar, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };
