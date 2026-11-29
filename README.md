@@ -69,7 +69,10 @@ L'icône à côté des écouteurs, sur l'accueil. Tout vient des séances gardé
 - Toucher une ligne : le chiffre du dernier jour, la tendance datée, le total sur trente jours (justesse, réponses, temps,
   cadence pour la lecture de notes), puis « le moins sûr » : au plus six éléments à moins de 90 % (trois essais au moins),
   en notation courte, avec une jauge et, s'il y en a une, la confusion revenue au moins deux fois (« pris pour C7 »). Pour
-  la lecture de notes, les notes les moins sûres sont dessinées sur leur portée, la justesse dessous.
+  la lecture de notes : une barre par note, de la plus grave à la plus aiguë (clé de fa, puis clé de sol), sur trente
+  jours. Une barre haute est une note qui pose problème : part d'erreurs, ou temps de lecture (écart moyen avec la réponse
+  précédente, réponses justes, pauses de plus de 5 s écartées). Toucher ou glisser choisit une note, dessinée sur sa portée
+  avec ses chiffres ; la plus fautive est choisie d'abord. Moins de trois lectures : pas de barre.
 - Justesse : la première réponse compte (lecture, reconnaissance) ; au chant, un exercice réussi sans reprise ni aide.
 - Tests : `tests/e2e_progres.py` (séances fabriquées, chiffres comparés).
 
@@ -120,6 +123,12 @@ L'app revalide ses fichiers à chaque ouverture : la nouvelle version arrive au 
   sonne], `entendu` [début, fin, vocabulaire, nom, score, score du deuxième, retenu], `seuils`. Un reste de moins de 20 s n'est pas gardé. « Partager » envoie tous les morceaux (feuille de partage d'iOS),
   « Effacer » demande une confirmation. Rien ne quitte l'appareil sans ce partage. Ces fichiers servent à réentraîner la
   reconnaissance ; ils ne vont jamais dans le dépôt public.
+- Envoi automatique (réglages › Son des séances › Envoi automatique…) : avec une clé d'accès collée une fois (jeton GitHub
+  limité au dépôt privé `hugolangepro/solfege-donnees`, droit Contents en écriture ; gardée dans `solfege.cle`, jamais dans un
+  fichier partagé), chaque morceau gardé et chaque série apprise part dans `son/<appareil>/<fichier>` (API GitHub, PUT
+  contents), puis quitte l'appareil. Envoi au fil de la séance, au lancement, au retour du réseau ; une panne garde le morceau
+  pour plus tard ; une clé refusée s'affiche dans les réglages. La clé est essayée sur le dépôt avant d'être gardée (dépôt
+  public ou sans droit d'écriture : refusée). Sans clé, rien ne part. Tests : `tests/e2e_envoi.py` (GitHub simulé).
 - L'app n'apprend pas seule de ses propres réponses : mesuré le 29 novembre sur trois séries d'intervalles
   (`node outils/voix_continu_eval.mjs`), cela dégrade (56 → 55 justes sur 61, 0 → 3 faux). La reconnaissance s'améliore par
   des séries dites (étiquetées) et par réentraînement hors ligne, vérifié avant publication. Pour tester le découpage : `?morceau=10` (morceaux de 10 s).
@@ -198,6 +207,15 @@ reconnaissance. Des séries enregistrées ou importées sur l'appareil (réglage
 Le score d'un nom est la moyenne de ses deux exemples les plus proches. Un énoncé est ignoré si son score dépasse 1,08 fois le
 plus grand score d'un nom retrouvé à la vérification, ou si le deuxième nom est à moins de 3 %. Pendant l'enregistrement, les
 noms avancent avec le son reçu, pas avec l'horloge : une coupure du micro ne décale plus le journal.
+
+Séries à dire (29 novembre, .3). Une série = chaque mot deux fois, dans le désordre (22 à 24 mots, environ 35 s), à son
+rythme : le mot suivant s'affiche dès que le précédent a été dit (un énoncé commencé après son affichage, fini depuis un tiers
+de seconde) ; plus d'attente fixe de 2,5 s. Le son gardé est celui que l'écoute a reçu : l'apprentissage y retrouve les mêmes
+énoncés. Une série dont moins d'un mot sur deux est retrouvé à la vérification est écartée (mots décalés, bruit) : ni apprise,
+ni envoyée. Proposée en début de séance, une fois par jour et par vocabulaire, quand l'exercice est lancé au toucher : lecture
+d'intervalles à la voix (noms d'intervalles) ; en mains libres, reconnaissance (noms de l'exercice) et chant (commandes).
+« Passer » lance l'exercice. Lancé à la voix, un exercice ne propose rien. `?sans-serie` coupe la proposition (tests),
+`?periode=` rend le rythme fixe (tests). Tests : `tests/e2e_serie.py`.
 
 Mesures (26 novembre) : chaque exemple contre les 121 autres, 117 noms retrouvés sur 122 ; chaque série reconnue avec les deux
 autres seulement, 43/44 (Mac), 44/44 (AirPods), 33/34 (iPhone).

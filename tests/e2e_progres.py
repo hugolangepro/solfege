@@ -18,6 +18,13 @@ def fabriquer():
             notes.append([0, p, 1 if juste else 0, 0, i * 800]); ok += juste; faux += (not juste)
         S.append({'id': f'n{j}', 'fmt': 2, 'app': 'test', 'at': at(j), 'mode': 'sol', 'input': 'voix', 'n': 64, 'ok': ok, 'faux': faux, 'manque': 0, 'dur': 51.2, 'rate': round(60 * ok / 51.2), 'acc': round(100 * ok / 64), 'notes': notes})
         attendu.setdefault('notes', []).append((j, ok, 64))
+        if k >= 4:      # deux séances au piano : des notes en clé de fa, plus lentes dans le grave
+            nf = []; okf = 0
+            for i in range(48):
+                p = rnd.choice([-4, -2, 0, 1, 3, 4, 6, 8]); juste = rnd.random() < (0.6 if p == -4 else 0.9)
+                nf.append([1, p, 1 if juste else 0, 0, i * (1400 if p < 0 else 900)]); okf += juste
+            S.append({'id': f'f{j}', 'fmt': 2, 'app': 'test', 'at': at(j, 4), 'mode': 'fa', 'input': 'voix', 'n': 48, 'ok': okf, 'faux': 48 - okf, 'manque': 0, 'dur': 50.0, 'rate': round(60 * okf / 50), 'acc': round(100 * okf / 48), 'notes': nf})
+            attendu['notes'][-1] = (j, ok + okf, 64 + 48)
     # reconnaissance d'accords : 4 jours ; m7 pris pour 7 une fois sur deux
     for j in [8, 4, 2, 0]:
         items = []
@@ -73,9 +80,18 @@ async def main():
             await pg.click('#fermer'); await pg.wait_for_timeout(150)
             retour = await pg.evaluate("() => document.getElementById('sheet-titre').textContent + ' / ' + document.querySelectorAll('.tuile').length + ' lignes'")
             await pg.click('.tuile[data-p="notes"]'); await pg.wait_for_timeout(200)
+            LUE = "() => ({ sel: document.querySelectorAll('#histo path[fill=\"#1F4E8C\"]').length, lue: document.querySelector('#lue .compte').textContent, nom: document.querySelector('#lue .compte').getAttribute('aria-label'), haut: document.querySelector('.histo .haut').textContent })"
+            notes = await pg.evaluate("() => ({ chiffre: document.querySelector('.chiffre').textContent, barres: document.querySelectorAll('#histo path').length, colonnes: document.querySelectorAll('#histo rect[data-n]').length, cles: document.querySelector('.histo .cles').textContent, large: document.documentElement.scrollWidth })")
+            l0 = await pg.evaluate(LUE)
+            bx = await pg.locator('#histo').bounding_box()
+            await pg.mouse.click(bx['x'] + bx['width'] * 0.75, bx['y'] + bx['height'] * 0.5); await pg.wait_for_timeout(100)
+            l1 = await pg.evaluate(LUE)
+            await pg.click('#histo-bloc button[data-m="ms"]'); await pg.wait_for_timeout(150)
+            l2 = await pg.evaluate(LUE)
+            await pg.screenshot(path=os.path.join(ICI, 'progres_notes_temps.png'))
+            await pg.click('#histo-bloc button[data-m="err"]'); await pg.wait_for_timeout(150)
             await pg.screenshot(path=os.path.join(ICI, 'progres_notes.png'))
-            notes = await pg.evaluate("() => ({ chiffre: document.querySelector('.chiffre').textContent, compte: document.querySelectorAll('#reglages .compte')[2] && document.querySelectorAll('#reglages .compte')[2].textContent, portees: Array.from(document.querySelectorAll('.faibles svg')).map(s => s.getAttribute('aria-label')) })")
-            print('× dans le détail →', retour, '| détail notes :', notes)
+            print('× dans le détail →', retour, '| détail notes :', notes, '\n   note la plus fautive choisie d\'abord :', l0, '| toucher une barre :', l1, '| temps de lecture :', l2)
             await pg.click('#fermer'); await pg.click('#fermer'); await pg.wait_for_timeout(150)
             fin = await pg.evaluate("() => ({ feuille: document.getElementById('sheet').hidden, titre: document.getElementById('sheet-titre').textContent })")
             # les réglages d'un exercice s'ouvrent encore normalement après

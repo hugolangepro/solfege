@@ -22,7 +22,7 @@ async def main():
             pg.on('pageerror', lambda e: errs.append(str(e)))
             pg.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' else None)
             # la voix livrée avec l'app suffit : l'exercice démarre sans rien enregistrer
-            await pg.goto(base + '?morceau=15&nm=' + ','.join(map(str, SEQ['st']))); await pg.wait_for_timeout(700)
+            await pg.goto(base + '?sans-serie&morceau=15&nm=' + ','.join(map(str, SEQ['st']))); await pg.wait_for_timeout(700)
             await pg.click('#liste button[data-exo="noms"]'); await pg.wait_for_timeout(46000)
             st = await pg.evaluate("() => { const s = window.__solfege.session; return { kind: s.kind, ex: s.voix.ex.length, v: s.v.map(q => [q.st, q.v, q.cls + 1]), entendu: s.entendu, seuil: s.seuil }; }")
             v = st['v']

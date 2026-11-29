@@ -14,7 +14,7 @@ async def ouvrir(p, base, extra, micro):
     pg = await ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' else None)
-    await pg.goto(base + '?muet' + extra); await pg.wait_for_timeout(700)
+    await pg.goto(base + '?muet&sans-serie' + extra); await pg.wait_for_timeout(700)
     await pg.evaluate("() => { window.__osc = 0; const o = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { window.__osc++; return o.apply(this, a); }; }")
     return b, pg, errs
 

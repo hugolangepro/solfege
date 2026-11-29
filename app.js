@@ -6,7 +6,7 @@ import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-11-29.2';
+const VERSION = '2026-11-29.3';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -23,7 +23,8 @@ const ENCHAINE_MS = 280, APRES_ERREUR_MS = 900;
 const TOL = +params.get('tol') || 50;                  // bande en cents
 // pas à tâtons : après une note tenue, la suivante doit l'être dans la tenue + CHERCHE_MS, sinon on reprend à la première
 const CHERCHE_MS = 2000;
-const PROMPT_MS = 2500, SERIE = 4;                     // enregistrement : un nom toutes les 2,5 s, chaque nom quatre fois par série
+const SERIE = 2, ATTENTE_MS = 6000;                    // enregistrement : chaque nom deux fois par série ; le mot suivant vient dès que le précédent est dit
+const PROMPT_MS = 2500;                                // (tests, ?periode= : un nom à intervalle fixe ; séries d'avant le 29 novembre)
 const MAX_SESSIONS = 2000;                             // séances gardées sur l'appareil
 const DIAG_MAX = 16000 * (+params.get('morceau') || 300);   // son gardé : par morceaux de cinq minutes
 
@@ -47,6 +48,7 @@ try {
   for (const k of ['notes', 'intervalles', 'portee', 'accords', 'noms', 'gammes', 'rIntervalles', 'rAccords', 'rGammes']) if (lu[k] && typeof lu[k] === 'object') Object.assign(prefs[k], lu[k]);
   if (typeof lu.tenue === 'number') prefs.tenue = lu.tenue;
   if (typeof lu.courbe === 'boolean') prefs.courbe = lu.courbe;
+  if (lu.series && typeof lu.series === 'object') prefs.series = lu.series;
   // le son des séances : un seul choix pour tous les exercices à la voix (avant le 29 novembre, réglé dans la lecture de notes)
   if (typeof lu.garderSon === 'boolean') prefs.garderSon = lu.garderSon; else if (lu.notes && lu.notes.garderSon === false) prefs.garderSon = false;
   delete prefs.notes.garderSon;
@@ -198,7 +200,7 @@ async function lancer(exo, opts = {}) {
     if (!['enreg', 'menuML'].includes(exo)) { prefs.exo = exo; savePrefs(); }
     if (exo === 'notes') await startNotes();
     else if (exo === 'noms') await startNoms();
-    else if (exo === 'enreg') await startEnreg(opts.vocab || 'noms', opts.retour);
+    else if (exo === 'enreg') await startEnreg(opts.vocab || 'noms', opts.retour, !!opts.propose);
     else if (exo === 'menuML') await startMenuML();
     else if (exo[0] === 'r') await startReco(exo, !!opts.mains);
     else await startChant(exo, !!opts.mains);
@@ -549,7 +551,7 @@ function diagFile(s = S) {
   let meta;
   if (s.kind === 'enreg') {
     // par mot affiché : instant d'affichage (ms depuis le début du son), mot
-    meta = { ...commun, vocabulaire: s.vocab, periode: PROMPT_MS, phrases: s.journal };
+    meta = { ...commun, vocabulaire: s.vocab, periode: s.periode || PROMPT_MS, phrases: s.journal };
   } else if (s.kind === 'noms') {
     // par énoncé entendu : instant (ms), nom le plus proche, distance, 1 s'il a été retenu
     // par énoncé entendu : début (ms), nom le plus proche, score, 1 s'il a été retenu, score du deuxième nom, fin (ms) ; par question : instant (ms), demi-tons
@@ -610,6 +612,56 @@ async function sonGarder(f, duree) {
   try { await mettre(); } catch (e) { const l = await sonListe(); if (l.length) await resultat(db.transaction('morceaux', 'readwrite').objectStore('morceaux').delete(l[0].nom)); await mettre(); }
   const l = await sonListe();
   for (const q of l.slice(0, Math.max(0, l.length - SONS_MAX))) await resultat(db.transaction('morceaux', 'readwrite').objectStore('morceaux').delete(q.nom));
+  envoyerSons();
+}
+async function sonOter(nom) { const db = await baseSons(); await resultat(db.transaction('morceaux', 'readwrite').objectStore('morceaux').delete(nom)); }
+
+// ---------- envoi automatique ----------
+// Avec une clé d'accès (collée une fois dans les réglages, gardée sur l'appareil), chaque morceau gardé part dans le dépôt
+// privé de l'utilisateur (son/<appareil>/<fichier>), puis quitte l'appareil. Sans clé, rien ne part : le partage reste manuel.
+// La clé est un jeton GitHub limité à ce dépôt (Contents : lecture et écriture) ; elle n'entre dans aucun fichier partagé.
+const DEPOT = params.get('depot') || 'hugolangepro/solfege-donnees', API = params.get('api') || 'https://api.github.com';
+const cleEnvoi = () => { try { return localStorage.getItem('solfege.cle') || ''; } catch (e) { return ''; } };
+function appareil() {
+  try {
+    let a = localStorage.getItem('solfege.appareil');
+    if (!a) { a = (/iPhone/.test(navigator.userAgent) ? 'iphone' : /iPad/.test(navigator.userAgent) ? 'ipad' : /Mac/.test(navigator.userAgent) ? 'mac' : 'autre') + '-' + Math.random().toString(36).slice(2, 6); localStorage.setItem('solfege.appareil', a); }
+    return a;
+  } catch (e) { return 'autre'; }
+}
+const enTetes = (cle) => ({ Authorization: `Bearer ${cle}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' });
+const base64De = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => ko(r.error); r.readAsDataURL(blob); });
+const ENVOI = { etat: '', envoyes: 0 };                    // etat : '' (rien à dire), 'refuse' (clé refusée), 'erreur' (réseau : on réessaiera)
+let envoi = null;
+function envoyerSons() {
+  const cle = cleEnvoi();
+  if (envoi || !cle || navigator.onLine === false) return envoi;
+  envoi = (async () => {
+    ENVOI.etat = '';
+    for (const q of await sonListe()) {
+      const r = await fetch(`${API}/repos/${DEPOT}/contents/son/${appareil()}/${encodeURIComponent(q.nom)}`, { method: 'PUT', headers: { ...enTetes(cle), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: `son : ${q.nom}`, content: await base64De(q.blob) }) });
+      if (r.status === 201 || r.status === 200 || r.status === 422) { await sonOter(q.nom); ENVOI.envoyes += 1; continue; }   // 422 : ce fichier y est déjà
+      ENVOI.etat = [401, 403, 404].includes(r.status) ? 'refuse' : 'erreur';
+      noter(`envoi refusé : ${r.status}`);
+      break;
+    }
+  })().catch(() => { ENVOI.etat = 'erreur'; }).finally(() => { envoi = null; majSons(); });
+  return envoi;
+}
+// Une clé collée est essayée tout de suite sur le dépôt : elle n'est gardée que si elle y donne accès.
+async function activerEnvoi(cle) {
+  cle = (cle || '').trim();
+  if (!cle) return 'Colle la clé.';
+  let r;
+  try { r = await fetch(`${API}/repos/${DEPOT}`, { headers: enTetes(cle) }); } catch (e) { return 'Pas de réseau : réessaie.'; }
+  if (!r.ok) return r.status === 401 ? 'Clé refusée par GitHub.' : 'Cette clé ne donne pas accès au dépôt solfege-donnees.';
+  const d = await r.json().catch(() => ({}));
+  if (d.private === false) return 'Le dépôt solfege-donnees est public : rends-le privé d\'abord.';
+  if (d.permissions && d.permissions.push === false) return 'Cette clé ne peut pas écrire dans le dépôt (droit « Contents : Read and write »).';
+  try { localStorage.setItem('solfege.cle', cle); } catch (e) { return 'Stockage indisponible sur cet appareil.'; }
+  envoyerSons();
+  return '';
 }
 async function sonEffacer() { const db = await baseSons(); await resultat(db.transaction('morceaux', 'readwrite').objectStore('morceaux').clear()); }
 // Le morceau en cours part sur l'appareil (s'il dure 20 s au moins) et un nouveau commence.
@@ -625,10 +677,15 @@ async function majSons() {
   if (!el) return;
   try { sonsPrets = await sonListe(); } catch (e) { sonsPrets = []; }
   if (!$('sons')) return;
-  const min = Math.round(sonsPrets.reduce((a, q) => a + q.duree, 0) / 60);
-  $('sons').innerHTML = sonsPrets.length
-    ? `<span>${sonsPrets.length} enregistrement${sonsPrets.length > 1 ? 's' : ''} · ${min} min</span><button type="button" data-a="sonsPart">Partager</button><button type="button" data-a="sonsEff">Effacer</button>`
-    : '<span>Aucun enregistrement</span>';
+  const min = Math.round(sonsPrets.reduce((a, q) => a + q.duree, 0) / 60), n = sonsPrets.length, auto = !!cleEnvoi();
+  const champ = $('cle'), saisie = champ ? champ.value : null;             // une clé en cours de saisie n'est pas perdue
+  let h = n ? `<span>${n} enregistrement${n > 1 ? 's' : ''} ${auto ? 'en attente' : ''} · ${min} min</span><button type="button" data-a="sonsPart">Partager</button><button type="button" data-a="sonsEff">Effacer</button>`
+    : `<span>${auto ? 'Tout est envoyé' : 'Aucun enregistrement'}</span>`;
+  if (auto) h += `<span class="large">Envoi automatique ${ENVOI.etat === 'refuse' ? ': clé refusée ou expirée' : ENVOI.etat === 'erreur' ? ': en attente du réseau' : envoi ? 'en cours' : 'actif'}</span><button type="button" data-a="cleOter">Arrêter</button>`;
+  else if (saisie !== null) h += `<span class="large"><input id="cle" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Colle la clé ici" aria-label="Clé d'envoi"></span><button type="button" data-a="cleMettre">Activer</button><span class="large" id="cle-msg" role="status"></span>`;
+  else h += '<button type="button" data-a="cleSaisir">Envoi automatique…</button>';
+  $('sons').innerHTML = h;
+  if (saisie !== null && $('cle')) $('cle').value = saisie;
 }
 async function partagerSons() {
   const files = sonsPrets.map((q) => new File([q.blob], q.nom, { type: 'audio/wav' }));
@@ -878,6 +935,8 @@ async function enroler(blocs, journal, periode, at, id = 'noms') {
   // la nouvelle série est vérifiée contre tout le reste : voix livrée et séries déjà apprises
   const livre = await livreDe(id), avant = [...(livre ? livre.g : []), ...v.series.slice(0, -1).flatMap((q) => q.g)];
   const r = new Voix(exemples([...avant, ...v.series[v.series.length - 1].g])).verifier(avant.length);
+  // moins d'un mot sur deux retrouvé : les mots dits ne sont pas ceux affichés (décalage, bruit) ; la série n'est pas gardée
+  if (avant.length && r.ok < 0.5 * r.n) return { ok: false, n: ex.length, total: journal.length, msg: `Série écartée : ${r.ok} mots reconnus sur ${r.n}. Recommence au calme, un mot à la fois.` };
   v.loin = Math.max(v.loin || 0, r.loin);
   localStorage.setItem(V.cle, JSON.stringify(v));
   return { ok: true, n: ex.length, total: journal.length, juste: r.ok, sur: r.n, series: v.series.length };
@@ -1055,9 +1114,9 @@ function renderReco() {
   $('systems').innerHTML = b('rejouer', ICONE.ecouter(48), 'Réécouter', 'grand') + choixHTML(liste) + `<div id="apres">${apres}</div>`;
 }
 
-async function startEnreg(vocab = 'noms', retour = null) {
+async function startEnreg(vocab = 'noms', retour = null, propose = false) {
   const au = await ouvrirSon(), at = new Date().toISOString();
-  const s = { kind: 'enreg', exo: vocab === 'noms' ? 'noms' : vocab, vocab, retour, input: 'voix', phase: 'intro', pcm: [], pcmN: 0, journal: [], liste: [], i: -1, level: 0, rate: au.ctx.sampleRate,
+  const s = { kind: 'enreg', exo: vocab === 'noms' ? 'noms' : vocab, vocab, retour, propose, input: 'voix', phase: 'intro', pcm: [], pcmN: 0, journal: [], liste: [], i: -1, level: 0, rate: au.ctx.sampleRate,
     over: false, pause: false, at, id: nouvelId(at) };
   S = s;
   au.sink = (y) => {
@@ -1065,7 +1124,11 @@ async function startEnreg(vocab = 'noms', retour = null) {
     let e = 0;
     for (let i = 0; i < y.length; i++) e += y[i] * y[i];
     s.level = Math.sqrt(e / Math.max(1, y.length));
-    if (s.phase === 'dire') { garder(s, y); if (s.pas && s.pcmN >= s.prochain) s.pas(); }
+    if (s.phase === 'dire') {
+      const z = garder(s, y);
+      if (s.ecoute) s.ecoute.push(z);                      // le son gardé, tel quel : l'apprentissage y retrouvera les mêmes énoncés
+      if (s.pas && s.pcmN >= s.prochain) s.pas();
+    }
   };
   $('systems').className = 'dire';
 }
@@ -1078,7 +1141,11 @@ function serie() {
     for (let k = 0; k < SERIE; k++) liste.push(...VOCABS[s.vocab].mots);
     for (let i = liste.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [liste[i], liste[j]] = [liste[j], liste[i]]; }
   } while (liste.some((q, i) => i && q === liste[i - 1]));
-  Object.assign(s, { phase: 'dire', liste, i: -1, pcm: [], pcmN: 0, journal: [], bilan: null, fichier: null, at: new Date().toISOString() });
+  // À ton rythme : le mot suivant s'affiche dès que le précédent a été dit (un énoncé commencé après son affichage, fini
+  // depuis un tiers de seconde). ?periode= garde l'ancien rythme fixe, pour les tests.
+  const fixe = +params.get('periode') || 0;
+  Object.assign(s, { phase: 'dire', liste, i: -1, pcm: [], pcmN: 0, journal: [], bilan: null, fichier: null, at: new Date().toISOString(), periode: fixe || ATTENTE_MS, ecoute: fixe ? null : new Ecoute() });
+  if (s.ecoute) s.ecoute.onEnonce = (u) => { if (s.phase === 'dire' && s.i >= 0 && u.t0 * 1000 >= s.journal[s.journal.length - 1][0]) s.pas(); };
   renderEnreg();
   const pas = () => {
     if (S !== s || s.over || s.phase !== 'dire') return;
@@ -1087,23 +1154,29 @@ function serie() {
       // la série est apprise tout de suite ; le fichier reste partageable
       s.phase = 'fin'; s.fichier = diagFile();
       renderEnreg();
-      enroler(s.pcm.map((q) => Float32Array.from(q, (v) => v / 32768)), s.journal, +params.get('periode') || PROMPT_MS, s.at, s.vocab)
-        .then((r) => { s.bilan = r; }, (e) => { s.bilan = { ok: false, msg: 'Apprentissage impossible : ' + e.message }; })
+      const fichier = s.fichier, duree = s.pcmN / 16000;
+      enroler(s.pcm.map((q) => Float32Array.from(q, (v) => v / 32768)), s.journal, s.periode, s.at, s.vocab)
+        .then((r) => {
+          s.bilan = r;
+          // une série apprise part avec le son des séances (une série écartée, dont les mots ne sont pas sûrs, non)
+          if (r.ok && prefs.garderSon !== false && fichier) sonGarder(fichier, duree).catch(() => {});
+        }, (e) => { s.bilan = { ok: false, msg: 'Apprentissage impossible : ' + e.message }; })
         .then(() => { if (S === s) renderEnreg(); });
       return;
     }
     s.journal.push([Math.round(s.pcmN / 16), s.liste[s.i]]);
     renderEnreg();
-    s.prochain = s.pcmN + 16 * (+params.get('periode') || PROMPT_MS);
+    s.prochain = fixe ? s.pcmN + 16 * fixe : Infinity;
   };
-  s.pas = pas; s.prochain = 16 * 900;
+  s.pas = pas; s.prochain = 16 * 600;
 }
 function renderEnreg() {
-  const s = S, V = VOCABS[s.vocab], n = V.mots.length * SERIE, sec = Math.round(n * PROMPT_MS / 1000);
+  const s = S, V = VOCABS[s.vocab], n = V.mots.length * SERIE, sec = Math.round(n * 1.5 / 5) * 5;
   let h;
   if (s.phase === 'intro') {
-    h = `<p class="consigne">Pour reconnaître ${V.titre}, l'app apprend ta voix sur cet appareil. Une série : ${n} mots à lire à voix haute, un toutes les deux secondes et demie (${Math.floor(sec / 60)} min ${sec % 60} s).</p>`
-      + '<button type="button" class="primary" data-e="go">Enregistrer une série</button><button type="button" class="lien" data-e="imp">Importer un enregistrement</button>';
+    h = `<p class="consigne">${s.propose ? `Une série pour affiner la reconnaissance : ${V.titre}.` : `Pour reconnaître ${V.titre}, l'app apprend ta voix.`} ${n} mots à dire, à ton rythme : le suivant vient dès que tu as dit le précédent (environ ${sec} s).</p>`
+      + '<button type="button" class="primary" data-e="go">Enregistrer une série</button>'
+      + (s.propose ? '<button type="button" class="lien" data-e="exo">Passer</button>' : '<button type="button" class="lien" data-e="imp">Importer un enregistrement</button>');
   } else if (s.phase === 'dire') {
     h = `<p class="mot">${s.i < 0 ? '' : maj(s.liste[s.i])}</p><p class="compte">${Math.max(0, s.i + 1)} / ${n}</p>`;
   } else {
@@ -1471,7 +1544,8 @@ function seanceLue(r) {
     if (!r || isNaN(t)) return null;
     const exo = ['sol', 'fa', 'piano', 'deux'].includes(r.mode) ? 'notes' : r.mode, base = { exo, t, jour: jourDe(new Date(t)) };
     if (exo === 'notes') {
-      const items = (r.notes || []).filter((q) => q[2] === 1 || q[2] === 0).map((q) => ({ cle: `${q[0]}:${q[1]}`, ok: q[2] === 1 }));
+      const rep = (r.notes || []).filter((q) => q[2] === 1 || q[2] === 0);
+      const items = rep.map((q, i) => { const dt = i && q[4] !== null && rep[i - 1][4] !== null ? q[4] - rep[i - 1][4] : null; return { cle: `${q[0]}:${q[1]}`, ok: q[2] === 1, dt: dt !== null && dt > 0 && dt <= 5000 ? dt : null }; });
       const n = (r.ok || 0) + (r.faux || 0);
       return { ...base, n, ok: r.ok || 0, dur: r.dur || 0, rate: r.rate || 0, items };
     }
@@ -1547,13 +1621,69 @@ function etiquette(exo, cle) {
   if (exo === 'accords' || exo === 'rAccords') return ACCORDS.some((a) => a.id === cle) ? chiffrage(0, cle) : String(cle);
   return GAMMES.some((g) => g.id === cle) ? gammeCourt(cle) : String(cle);
 }
-// Lecture de notes : les notes les moins sûres, dessinées sur leur portée, la justesse dessous.
-function porteeFaibles(clef, liste) {
-  const s = 9, ps = liste.map((q) => q.p), haut = Math.max(8, ...ps), bas = Math.min(0, ...ps);
-  const yb = r2((haut / 2 + 1.2) * s), W = Math.round(8.5 * s + (liste.length - 1) * 4.2 * s), H = Math.round(yb + (-bas / 2 + 1.2) * s + 20);
-  const notes = porteeChant(liste.map((q) => ({ p: q.p, alt: 0 })), liste.map(() => INK), -1, W, s, yb, clef);
-  const textes = liste.map((q, i) => `<text x="${r2(6.6 * s + i * 4.2 * s)}" y="${H - 4}" text-anchor="middle" font-size="13" fill="${SOFT}" style="font-variant-numeric: tabular-nums">${q.acc} %</text>`).join('');
-  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Notes les moins sûres en ${CLEFS[clef].nom} : ${liste.map((q) => `${SYLLABES[noteInfo(clef, q.p).cls]} ${q.acc} %`).join(', ')}">${notes}${textes}</svg>`;
+// Lecture de notes : une barre par note, de la plus grave à la plus aiguë (clé de fa puis clé de sol). Une barre haute est
+// une note qui pose problème : part d'erreurs, ou temps de lecture (écart moyen avec la réponse précédente, réponses justes).
+// Toucher ou glisser sur les barres choisit une note : elle se dessine sur sa portée, avec ses chiffres.
+function notesPar(seances, now = Date.now()) {
+  const par = new Map();
+  for (const q of seances) {
+    if (q.exo !== 'notes' || q.t < now - 30 * 864e5) continue;
+    for (const it of q.items) {
+      const a = par.get(it.cle) || { cle: it.cle, clef: +it.cle.split(':')[0] ? 'fa' : 'sol', p: +it.cle.split(':')[1], n: 0, ok: 0, t: 0, nt: 0 };
+      a.n += 1; if (it.ok) { a.ok += 1; if (it.dt) { a.t += it.dt; a.nt += 1; } }
+      par.set(it.cle, a);
+    }
+  }
+  const liste = [];
+  for (const clef of ['fa', 'sol']) {
+    const l = [...par.values()].filter((a) => a.clef === clef);
+    if (!l.length) continue;
+    const lo = Math.min(...l.map((a) => a.p)), hi = Math.max(...l.map((a) => a.p));
+    for (let p = lo; p <= hi; p++) {
+      const a = l.find((x) => x.p === p);
+      liste.push(a && a.n >= 3 ? { clef, p, n: a.n, err: 100 - pct(a.ok, a.n), ms: a.nt ? Math.round(a.t / a.nt) : null } : { clef, p, n: a ? a.n : 0, err: null, ms: null });
+    }
+  }
+  return liste;
+}
+function porteeNote(clef, p) {
+  const s = 9, yb = r2((Math.max(8, p) / 2 + 1.2) * s), W = Math.round(9.2 * s), H = Math.round(yb + (-Math.min(0, p) / 2 + 1.2) * s);
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${porteeChant([{ p, alt: 0 }], [INK], -1, W, s, yb, clef)}</svg>`;
+}
+const HISTO = { liste: [], mesure: 'err', sel: -1 };
+function histoHTML() {
+  const { liste, mesure } = HISTO, W = 353, H = 96, n = liste.length, trou = liste.some((q) => q.clef === 'fa') && liste.some((q) => q.clef === 'sol') ? 10 : 0;
+  const pas = (W - trou) / n, large = Math.max(2, Math.min(24, pas - 2)), v = liste.map((q) => q[mesure]), max = mesure === 'err' ? Math.max(10, ...v.filter((x) => x !== null)) : Math.max(500, ...v.filter((x) => x !== null));
+  const x = (i) => i * pas + (trou && liste[i].clef === 'sol' ? trou : 0);
+  let o = `<line x1="0" x2="${W}" y1="8" y2="8" stroke="${INK}" stroke-opacity="0.12"/><line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="${INK}" stroke-opacity="0.28"/>`;
+  liste.forEach((q, i) => {
+    const h = q[mesure] === null ? 0 : Math.max(1.5, (H - 8) * q[mesure] / max), rr = Math.min(4, large / 2, h);
+    const xx = r2(x(i) + (pas - large) / 2), y = r2(H - h);
+    // barre arrondie du côté de la valeur, droite sur la ligne de base
+    if (h) o += `<path data-b="${i}" d="M${xx},${H}V${r2(y + rr)}Q${xx},${y} ${r2(xx + rr)},${y}H${r2(xx + large - rr)}Q${r2(xx + large)},${y} ${r2(xx + large)},${r2(y + rr)}V${H}Z" fill="${SOFT}" fill-opacity="0.55"/>`;
+    o += `<rect data-n="${i}" x="${r2(x(i))}" y="0" width="${r2(pas)}" height="${H + 6}" fill="transparent"/>`;
+  });
+  const haut = mesure === 'err' ? `${Math.round(max)} %` : `${(max / 1000).toFixed(1).replace('.', ',')} s`;
+  const cles = ['fa', 'sol'].filter((c) => liste.some((q) => q.clef === c)).map((c) => `<span style="flex:${liste.filter((q) => q.clef === c).length}">${CLEFS[c].nom}</span>`).join(trou ? `<span style="flex:0 0 ${trou}px"></span>` : '');
+  return `<div class="choice" role="radiogroup">${[['err', 'Erreurs'], ['ms', 'Temps de lecture']].map(([m, nom]) => `<button type="button" role="radio" aria-checked="${m === mesure}" data-m="${m}">${nom}</button>`).join('')}</div>`
+    + `<div class="histo"><span class="compte haut">${haut}</span><svg id="histo" width="${W}" height="${H + 6}" viewBox="0 0 ${W} ${H + 6}" role="img" aria-label="${mesure === 'err' ? 'Part d\'erreurs' : 'Temps de lecture'} par note, de la plus grave à la plus aiguë">${o}</svg><div class="compte cles">${cles}</div></div>`
+    + '<div id="lue" class="lue"></div>';
+}
+function choisirNote(i) {
+  const q = HISTO.liste[i];
+  if (!q || !$('histo')) return;
+  HISTO.sel = i;
+  for (const b of $('histo').querySelectorAll('path[data-b]')) { const oui = +b.dataset.b === i; b.setAttribute('fill', oui ? BLUE : SOFT); b.setAttribute('fill-opacity', oui ? '1' : '0.55'); }
+  const nom = `${SYLLABES[noteInfo(q.clef, q.p).cls]}, ${CLEFS[q.clef].nom}`;
+  $('lue').innerHTML = porteeNote(q.clef, q.p) + `<p class="compte" aria-label="${nom}">${q.err === null ? `${q.n ? `${q.n} fois : trop peu pour un chiffre` : 'jamais lue'}` : `${100 - q.err} % justes${q.ms ? ` · ${(q.ms / 1000).toFixed(1).replace('.', ',')} s` : ''} · ${q.n} fois`}</p>`;
+}
+function majHisto(mesure) {
+  HISTO.mesure = mesure;
+  $('histo-bloc').innerHTML = histoHTML();
+  // la note la plus en difficulté pour cette mesure est choisie d'abord
+  let pire = -1;
+  HISTO.liste.forEach((q, i) => { if (q[mesure] !== null && (pire < 0 || q[mesure] > HISTO.liste[pire][mesure])) pire = i; });
+  choisirNote(pire < 0 ? 0 : pire);
 }
 let progresVue = null;                                    // null (fermé), 'liste' ou l'exercice détaillé
 function ouvrirProgres(exo = null) {
@@ -1576,14 +1706,12 @@ function ouvrirProgres(exo = null) {
     h += `<p class="chiffre">${b.acc} %<small>${chant ? 'du premier coup' : 'justes'}, dernier jour</small></p>`;
     h += `<div class="tendance">${tendanceSVG(b.points, 280, 56, true)}</div>`;
     if (b.acc30 !== null) h += `<p class="compte">30 jours : ${b.acc30} % · ${b.n30} ${exo === 'notes' ? 'notes' : chant ? 'exercices' : 'réponses'} · ${dureeDite(b.dur30)}${b.cadence ? ` · ${b.cadence} justes par minute` : ''}</p>`;
-    const faibles = b.faibles.slice(0, 6);
+    const faibles = exo === 'notes' ? [] : b.faibles.slice(0, 6);
+    if (exo === 'notes') { HISTO.liste = notesPar(seances); if (HISTO.liste.length) h += '<p class="rubrique">Note par note, sur 30 jours</p><div id="histo-bloc"></div>'; }
     if (faibles.length) {
       h += '<p class="rubrique">Le moins sûr, sur 30 jours</p>';
       if (exo === 'notes') {
-        h += '<div class="faibles">' + [0, 1].map((bit) => {
-          const l = faibles.filter((q) => +q.cle.split(':')[0] === bit).map((q) => ({ p: +q.cle.split(':')[1], acc: q.acc })).sort((a, c) => a.p - c.p);
-          return l.length ? porteeFaibles(bit ? 'fa' : 'sol', l) : '';
-        }).join('') + '</div>';
+        // rien ici : la lecture de notes a son propre dessin, plus bas
       } else {
         h += '<div class="jauges">' + faibles.map((q) => `<span>${etiquette(exo, q.cle)}</span><div class="piste" role="img" aria-label="${q.acc} % sur ${q.n}"><i style="width:${q.acc}%"></i></div><output>${q.acc} %</output>`
           + (q.pris !== undefined ? `<span class="pris">le plus souvent pris pour ${etiquette(exo, q.pris)}</span>` : '')).join('') + '</div>';
@@ -1593,6 +1721,7 @@ function ouvrirProgres(exo = null) {
   $('sheet-titre').textContent = titre; $('sheet').setAttribute('aria-label', titre);
   $('reglages').innerHTML = h;
   $('sheet').hidden = false; $('sheet').scrollTop = 0;
+  if ($('histo-bloc')) majHisto(HISTO.mesure);
 }
 function fermerProgres() {
   if (progresVue && progresVue !== 'liste') { ouvrirProgres(); return; }   // du détail, on revient à la liste
@@ -1695,6 +1824,17 @@ function reglage(b) {
   const a = b.dataset.a, k = b.dataset.k, v = b.dataset.v;
   if (a === 'part') { shareAudio(); return; }
   if (a === 'sonsPart') { partagerSons(); return; }
+  if (a === 'cleSaisir') { $('sons').insertAdjacentHTML('beforeend', '<input id="cle" hidden>'); majSons().then(() => { if ($('cle')) $('cle').focus(); }); return; }
+  if (a === 'cleMettre') {
+    b.disabled = true;
+    activerEnvoi($('cle').value).then((msg) => { if (msg) { b.disabled = false; if ($('cle-msg')) $('cle-msg').textContent = msg; } else { if ($('cle')) $('cle').remove(); majSons(); } });
+    return;
+  }
+  if (a === 'cleOter') {
+    if (!b.dataset.sur) { b.dataset.sur = '1'; b.textContent = 'Arrêter : sûr ?'; return; }
+    try { localStorage.removeItem('solfege.cle'); } catch (e) { /* stockage indisponible */ }
+    ENVOI.etat = ''; majSons(); return;
+  }
   if (a === 'sonsEff') {
     if (!b.dataset.sur) { b.dataset.sur = '1'; b.textContent = 'Effacer : sûr ?'; return; }
     sonEffacer().catch(() => {}).then(majSons); return;
@@ -1754,12 +1894,26 @@ const midi = {
 modelP = fetch('model.json').then((r) => { if (!r.ok) throw new Error('modèle vocal introuvable'); return r.json(); }).then(loadModel);
 modelP.catch((e) => say('Chargement impossible : ' + e.message));
 if (navigator.requestMIDIAccess) { if (prefs.notes.input === 'midi') midi.open().catch(() => {}); } else if (prefs.notes.input === 'midi') prefs.notes.input = 'voix';
+// Un exercice touché sur l'accueil. S'il se fait à la voix avec des mots (noms d'intervalles, d'accords, de gammes,
+// commandes), l'app propose d'abord une courte série à dire, une fois par jour et par vocabulaire : ce sont ces séries,
+// dites dans les conditions du jour, qui améliorent la reconnaissance. Lancé à la voix, un exercice ne propose rien.
+function vocabulaireDe(exo, mains) {
+  if (mains) return VOC_RECO[exo] || 'commandes';
+  return exo === 'noms' && prefs.noms.reponse !== 'toucher' ? 'noms' : null;
+}
+function lancerDepuisAccueil(exo) {
+  const mains = ML, voc = vocabulaireDe(exo, mains), jour = jourDe(new Date());
+  if (mains) { if (!voixPrete()) debloquerVoix(); taire(); }
+  if (voc && !params.has('sans-serie') && (prefs.series || {})[voc] !== jour) {
+    prefs.series = { ...(prefs.series || {}), [voc]: jour }; savePrefs();
+    lancer('enreg', { vocab: voc, retour: exo, propose: true });
+    return;
+  }
+  lancer(exo, mains ? { mains: true } : {});
+}
 $('liste').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-exo]');
-  if (!b || b.disabled) return;
-  if (!ML) { lancer(b.dataset.exo); return; }
-  if (!voixPrete()) debloquerVoix();
-  taire(); lancer(b.dataset.exo, { mains: true });
+  if (b && !b.disabled) lancerDepuisAccueil(b.dataset.exo);
 });
 // Accueil en mains libres : un toucher hors des boutons lance le choix à la voix, ou répare le son s'il s'est arrêté.
 $('home').addEventListener('click', (e) => {
@@ -1786,6 +1940,10 @@ document.addEventListener('keydown', (e) => {
 $('mainslibres').innerHTML = ICONE.ecouteurs(36);
 $('progres').innerHTML = ICONE.progres(36);
 $('progres').addEventListener('click', () => { if (!occupe && !S) ouvrirProgres(); });
+// barres des notes : toucher ou glisser choisit la note (la colonne entière répond, pas seulement la barre)
+const viserNote = (e) => { const c = document.elementFromPoint(e.clientX, e.clientY); if (c && c.dataset && c.dataset.n !== undefined && c.closest('#histo')) choisirNote(+c.dataset.n); };
+$('reglages').addEventListener('pointerdown', viserNote);
+$('reglages').addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') viserNote(e); });
 $('mainslibres').addEventListener('click', basculerML);
 // cinq touches rapides sur le titre : active ou coupe le mode diagnostic (son partageable, syllabes entendues)
 let taps = [];
@@ -1809,6 +1967,8 @@ $('fermer').addEventListener('click', () => (progresVue ? fermerProgres() : ferm
 $('reglages').addEventListener('click', (e) => {
   const p = e.target.closest('button[data-p]');
   if (p) { ouvrirProgres(p.dataset.p); return; }
+  const m = e.target.closest('button[data-m]');
+  if (m) { majHisto(m.dataset.m); return; }
   const b = e.target.closest('button[data-a]'); if (b && !b.disabled) reglage(b);
 });
 $('systems').addEventListener('click', (e) => {
@@ -1851,7 +2011,11 @@ document.addEventListener('visibilitychange', () => {
   quitter();
 });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+// envoi automatique : ce qui attend part au lancement, au retour du réseau et au retour dans l'app
+setTimeout(envoyerSons, 3000);
+window.addEventListener('online', envoyerSons);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) envoyerSons(); });
 // ?mains-libres (deuxième icône, raccourci) : l'accueil s'ouvre en mains libres ; le premier toucher ouvre le micro
 chargerVoix();
 majAccueil();
-window.__solfege = { VERSION, prefs, sonListe, journal: JOURNAL, bilanDe, seancesLues, semaine, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };
+window.__solfege = { VERSION, prefs, sonListe, sonGarder, ENVOI, appareil, journal: JOURNAL, bilanDe, seancesLues, semaine, notesPar, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };

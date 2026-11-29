@@ -16,7 +16,7 @@ async def ouvrir(p, base, extra='', prefs=None, micro=None):
     pg = await ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' else None)
-    await pg.goto(base + '?debug' + extra); await pg.wait_for_timeout(700)
+    await pg.goto(base + '?debug&sans-serie' + extra); await pg.wait_for_timeout(700)
     return b, pg, errs
 
 async def main():

@@ -29,7 +29,7 @@ async def main():
             pg = await ctx.new_page(); errs = []
             pg.on('pageerror', lambda e: errs.append(str(e)))
             pg.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' else None)
-            await pg.goto(base + '?ac=maj@0'); await pg.wait_for_timeout(700)
+            await pg.goto(base + '?sans-serie&ac=maj@0'); await pg.wait_for_timeout(700)
             await pg.evaluate(ESPIONS)
             await pg.click('#mainslibres'); await pg.wait_for_timeout(1500)
             await pg.click('#liste [data-exo="accords"]'); await pg.wait_for_timeout(9500)

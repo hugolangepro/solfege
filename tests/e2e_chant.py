@@ -33,7 +33,7 @@ async def page(p, base, chemin, extra='', prefs=None):
     pg = await ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' else None)
-    await pg.goto(base + '?debug' + extra); await pg.wait_for_timeout(700)
+    await pg.goto(base + '?debug&sans-serie' + extra); await pg.wait_for_timeout(700)
     return b, pg, errs
 
 ETAT = "() => { const s = window.__solfege.session; return s && { exo: s.exo, phase: s.phase, j: s.j, n: s.n, pause: s.pause, titre: s.it && s.it.titre, sous: s.it && s.it.sous, cibles: s.it && s.it.cibles, res: s.results, reprises: s.reprises, aides: s.aides, tenue: s.hold && s.hold.holdMs, etat: window.__solfege.son && window.__solfege.son.ctx.state }; }"
