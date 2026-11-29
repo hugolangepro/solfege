@@ -6,7 +6,7 @@ import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-11-29.4';
+const VERSION = '2026-11-29.5';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -182,6 +182,7 @@ function nommer() {
 function fermerSon() {
   if (!AU) return;
   AU.sink = null; AU.mic.stop(); AU = null;
+  Object.assign(FUITE, { etat: '?', calmes: 0, montees: 0 });   // autre micro, autres écouteurs peut-être : à mesurer de nouveau
 }
 // En diagnostic, le son reçu est gardé (16 bits) ; le moteur écoute exactement ces échantillons : le rejeu hors de l'app donne le même résultat.
 function garder(s, y) {
@@ -899,8 +900,11 @@ const NOMS = INTERVALLES.slice(1).map((q) => q.nom);
 // Vocabulaires dits à voix haute. mots = ce que l'écran d'enregistrement affiche, qu'on prononce ; classe(mot) = ce qui est appris.
 // Chaque vocabulaire peut avoir une voix livrée avec l'app (fichier `livre`, quand il existe) et ses séries enregistrées sur l'appareil.
 const COMMANDES = ['encore', 'suivant', 'réponse', 'stop', 'chant', 'reconnaissance', 'intervalles', 'accords', 'gammes'];
+// Autres façons de dire un intervalle, comptées comme le nom entier (demi-tons). Elles ne sont reconnues qu'une fois dites
+// dans une série : la voix livrée ne les contient pas encore.
+const AUTRES_NOMS = { sixte: 9, six: 9, 'six mineur': 8, 'sept mineur': 10, 'sept majeur': 11 };
 const VOCABS = {
-  noms: { titre: 'les noms d\'intervalles', mots: NOMS, classe: (m) => NOMS.indexOf(m), cle: 'solfege.noms', livre: 'noms.json' },
+  noms: { titre: 'les noms d\'intervalles', mots: [...NOMS, ...Object.keys(AUTRES_NOMS)], classe: (m) => (m in AUTRES_NOMS ? AUTRES_NOMS[m] - 1 : NOMS.indexOf(m)), cle: 'solfege.noms', livre: 'noms.json', rev: 2 },
   commandes: { titre: 'les commandes', mots: COMMANDES, classe: (m) => (COMMANDES.includes(m) ? m : -1), cle: 'solfege.voix.commandes', livre: 'voix-commandes.json' },
   accords: { titre: 'les noms d\'accords', mots: ACCORDS.map((a) => a.dit), classe: (m) => (ACCORDS.find((a) => a.dit === m) || { id: -1 }).id, cle: 'solfege.voix.accords', livre: 'voix-accords.json' },
   gammes: { titre: 'les noms de gammes', mots: GAMMES.map((g) => g.dit || g.nom), classe: (m) => (GAMMES.find((g) => (g.dit || g.nom) === m) || { id: -1 }).id, cle: 'solfege.voix.gammes', livre: 'voix-gammes.json' },
@@ -1206,6 +1210,7 @@ function bloquer(ms, queue = 300) { const t = performance.now(), f = [t, t + ms 
 // jeté : son début est coupé jusqu'à la fin de la fenêtre, et ce qui reste est classé s'il dure un quart de seconde au moins.
 // Une réponse dite vite après la dernière note compte donc. Rend les trames à classer, ou null.
 function partDite(u) {
+  if (FUITE.etat === 'non') return u.c;                    // écouteurs : le micro n'entend pas l'app, tout ce qui est dit compte
   if (parle) return null;
   const fin = performance.now() - 320, debut = fin - (u.t1 - u.t0) * 1000;   // l'énoncé est rendu 0,32 s après sa fin
   let y = 0;
@@ -1217,17 +1222,26 @@ function partDite(u) {
 // La fenêtre d'une question jouée s'arrête un quart de seconde après l'attaque de la dernière note (0,56 s au moins) : on
 // peut répondre dès qu'on l'a entendue. Sauf si le micro capte le piano (haut-parleur du téléphone, voiture) : le niveau
 // monte alors de plus de 12 dB sur le fond pendant que l'app joue seule, et la fenêtre couvre tout le son, comme avant.
+// Deux questions jouées sans que le niveau monte : le micro n'entend pas l'app (écouteurs). L'app écoute alors tout le temps,
+// même pendant qu'elle joue ou parle : on peut répondre par-dessus un intervalle rejoué. La mesure continue ; trois
+// questions de suite où le niveau monte dès les premiers instants (personne ne répond si vite, trois fois) : le micro capte
+// l'app, les fenêtres reviennent.
+const FUITE = { etat: '?', calmes: 0, montees: 0 };       // '?' : pas encore su ; 'non' : le micro n'entend pas l'app ; 'oui'
 function bloquerQuestion(s, total, dernier) {
   const court = Math.max(560, dernier + 250), f = bloquer(court, 0), fond = s.ecoute ? s.ecoute.fond : null;
   if (fond === null) { f[1] = f[0] + total + 300; return; }
-  const m = { fin: f[1] - 30, max: -Infinity };
+  const m = { fin: f[1] - 30, max: -Infinity, tot: f[0] + 330, maxTot: -Infinity };
   s.fuite = m;
   setTimeout(() => {
     if (s.fuite === m) s.fuite = null;
-    if (m.max > fond + 12) { f[1] = f[0] + total + 300; if (!s.fuiteVue) { s.fuiteVue = true; noter(`le micro capte le piano (+${Math.round(m.max - fond)} dB) : réponses attendues après le son`); } }
+    const monte = m.max > fond + 12, avant = FUITE.etat;
+    if (monte && FUITE.etat !== 'non') f[1] = f[0] + total + 300;
+    if (!monte) { FUITE.calmes += 1; FUITE.montees = 0; if (FUITE.calmes >= 2) FUITE.etat = 'non'; }
+    else if (m.maxTot > fond + 12) { FUITE.montees += 1; if (FUITE.montees >= 3) { FUITE.etat = 'oui'; FUITE.calmes = 0; } }
+    if (FUITE.etat !== avant) noter(FUITE.etat === 'non' ? 'le micro n\'entend pas l\'app : écoute continue' : `le micro capte l'app (+${Math.round(m.max - fond)} dB) : réponses attendues après le son`);
   }, court - 20);
 }
-const mesurerFuite = (s) => { const m = s.fuite; if (m && performance.now() < m.fin) { const db = 20 * Math.log10(s.ecoute.niveau + 1e-7); if (db > m.max) m.max = db; } };
+const mesurerFuite = (s) => { const m = s.fuite, t = performance.now(); if (m && t < m.fin) { const db = 20 * Math.log10(s.ecoute.niveau + 1e-7); if (db > m.max) m.max = db; if (t < m.tot && db > m.maxTot) m.maxTot = db; } };
 // iOS n'autorise la voix de l'app qu'après un premier énoncé lancé par un toucher : on en lance un, vide, au toucher.
 function debloquerVoix() { try { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch (e) { /* voix absente */ } }
 function taire() {
@@ -1936,8 +1950,10 @@ function vocabulaireDe(exo, mains) {
 function lancerDepuisAccueil(exo) {
   const mains = ML, voc = vocabulaireDe(exo, mains), jour = jourDe(new Date());
   if (mains) { if (!voixPrete()) debloquerVoix(); taire(); }
-  if (voc && !params.has('sans-serie') && (prefs.series || {})[voc] !== jour) {
-    prefs.series = { ...(prefs.series || {}), [voc]: jour }; savePrefs();
+  // un vocabulaire qui a gagné des mots (rev) est proposé à nouveau, même s'il l'a déjà été aujourd'hui
+  const cle = voc && VOCABS[voc].rev ? `${voc}:${VOCABS[voc].rev}` : voc;
+  if (voc && !params.has('sans-serie') && (prefs.series || {})[cle] !== jour) {
+    prefs.series = { ...(prefs.series || {}), [cle]: jour }; savePrefs();
     lancer('enreg', { vocab: voc, retour: exo, propose: true });
     return;
   }
@@ -2050,4 +2066,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) envo
 // ?mains-libres (deuxième icône, raccourci) : l'accueil s'ouvre en mains libres ; le premier toucher ouvre le micro
 chargerVoix();
 majAccueil();
-window.__solfege = { VERSION, prefs, sonListe, sonGarder, ENVOI, appareil, journal: JOURNAL, partDite, fenetres: () => bloques, bilanDe, seancesLues, semaine, notesPar, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };
+window.__solfege = { VERSION, prefs, sonListe, sonGarder, ENVOI, appareil, journal: JOURNAL, partDite, FUITE, fenetres: () => bloques, bilanDe, seancesLues, semaine, notesPar, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };

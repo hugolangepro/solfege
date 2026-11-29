@@ -39,6 +39,14 @@ après quinze secondes, puis l'app écoute en silence. Progrès est grisé penda
   le piano (niveau monté de plus de 12 dB sur le fond pendant que l'app joue seule : haut-parleur, voiture), la fenêtre
   couvre tout le son plus 0,3 s, comme avant ; le journal le note. Simulation (`/tmp`, non gardée) sur une série d'Hugo,
   sans piano capté : l'ancienne règle perdait 30 à 37 réponses sur 44, même dites 1,2 s après la deuxième note.
+- Écoute continue (.5) : deux questions jouées sans que le niveau du micro monte → le micro n'entend pas l'app (écouteurs),
+  et tout énoncé compte, même dit pendant que l'app joue ou parle (répondre par-dessus un intervalle rejoué). La mesure
+  continue ; trois questions de suite où le niveau monte dans le premier tiers de seconde → le micro capte l'app, les
+  fenêtres reviennent. L'état est remis à zéro quand le son se ferme. Sur haut-parleur, écouter pendant le son demanderait
+  l'annulation d'écho du téléphone (non essayée : elle change la qualité du son et demande de rouvrir le micro).
+- Autres façons de dire un intervalle (.5) : « sixte » et « six » (6M), « six mineur » (6m), « sept mineur » (7m), « sept
+  majeur » (7M). Elles font partie des séries de noms d'intervalles (32 mots) et ne sont reconnues qu'une fois dites dans
+  une série ; la série est proposée à nouveau (`rev` du vocabulaire).
 - Sons de réponse (juste, faux, déclic de note tenue) : dans tous les exercices, mains libres ou non, deux fois plus forts
   qu'avant. Lecture de notes : son d'erreur seulement, au toucher et au clavier MIDI ; aucun à la voix (le micro
   l'entendrait). Un exercice au toucher ouvre le son, sans micro, au premier son.
