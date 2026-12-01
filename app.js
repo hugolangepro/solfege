@@ -3,10 +3,10 @@ import { loadModel, Recognizer, Resampler, Suivi, SYLLABES } from './engine.js';
 import { Pitch } from './pitch.js';
 import { INTERVALLES, ACCORDS, GAMMES, gammeCourt, gammeDit, memesNotes, sensDe, chiffrage, racineNom, racineParlee, tirerIntervalle, tirerPortee, tirerAccord, tirerGamme, midiOf, Hold } from './chant.js';
 import { chargerPiano, jouer, couper } from './piano.js';
-import { Ecoute, Voix, traits, apprendre, emballer, deballer } from './noms.js';
+import { Ecoute, Voix, RIEN, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-11-29.5';
+const VERSION = '2026-12-01.1';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -20,7 +20,7 @@ const TOURNE = 2;                                      // notes lues sur une por
 const REF_MS = 1200, REF_TAIL_MS = 200, TRACE_S = 3;
 // Réponse juste : elle passe au vert et la question suivante vient vite ; après une erreur, on laisse le temps de voir la correction.
 const ENCHAINE_MS = 280, APRES_ERREUR_MS = 900;
-const TOL = +params.get('tol') || 50;                  // bande en cents
+const TOLS = [50, 35, 25], AUTRE_NOTE = 75;             // justesse au choix (± cents) ; à 75 cents et plus, c'est une autre note
 // pas à tâtons : après une note tenue, la suivante doit l'être dans la tenue + CHERCHE_MS, sinon on reprend à la première
 const CHERCHE_MS = 2000;
 const SERIE = 2, ATTENTE_MS = 6000;                    // enregistrement : chaque nom deux fois par série ; le mot suivant vient dès que le précédent est dit
@@ -31,7 +31,7 @@ const DIAG_MAX = 16000 * (+params.get('morceau') || 300);   // son gardé : par 
 // ---------- préférences ----------
 const TOUS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const prefs = {
-  exo: 'notes', tenue: 700, courbe: true, garderSon: true, accordsVus: ACCORDS.map((a) => a.id),
+  exo: 'notes', tenue: 700, tol: 35, courbe: true, garderSon: true, accordsVus: ACCORDS.map((a) => a.id),
   notes: { clef: 'sol', input: 'voix', sol: [-2, 10], fa: [-2, 10] },
   intervalles: { iv: TOUS.slice(), montant: true, descendant: true, depart: true },
   portee: { iv: TOUS.slice(), montant: true, descendant: true },
@@ -47,6 +47,7 @@ try {
   if (typeof lu.clef === 'string') { prefs.notes.clef = lu.clef; if (lu.input) prefs.notes.input = lu.input; }   // préférences d'avant les réglages par exercice
   for (const k of ['notes', 'intervalles', 'portee', 'accords', 'noms', 'gammes', 'rIntervalles', 'rAccords', 'rGammes']) if (lu[k] && typeof lu[k] === 'object') Object.assign(prefs[k], lu[k]);
   if (typeof lu.tenue === 'number') prefs.tenue = lu.tenue;
+  if (TOLS.includes(lu.tol)) prefs.tol = lu.tol;         // avant le 1er décembre : ±50 pour tous ; ±35 depuis, au choix
   if (typeof lu.courbe === 'boolean') prefs.courbe = lu.courbe;
   if (lu.series && typeof lu.series === 'object') prefs.series = lu.series;
   // le son des séances : un seul choix pour tous les exercices à la voix (avant le 29 novembre, réglé dans la lecture de notes)
@@ -60,6 +61,7 @@ try {
 } catch (e) { /* préférences absentes */ }
 const savePrefs = () => { try { localStorage.setItem('solfege.prefs', JSON.stringify(prefs)); } catch (e) { /* stockage indisponible */ } };
 const tenue = () => +params.get('tenue') || prefs.tenue;
+const tolerance = () => +params.get('tol') || prefs.tol;
 
 // ---------- icônes ----------
 // Trait de 1,5 dans un carré de 24, couleur du texte : même dessin que le micro et la roue des réglages.
@@ -527,7 +529,7 @@ function sauver(s) {
   } else if (s.kind === 'chant' && s.results.length) {
     // Un exercice chanté = [ce qui était demandé, temps pour le chanter (ms), écart médian de chaque note (cents), réécoutes, reprises, aides]
     saveSession({ id: s.id, fmt: 2, app: VERSION, at: s.at, mode: s.exo, input: 'chant', n: s.results.length, ok: s.results.length,
-      tol: TOL, tenue: s.hold.holdMs, items: s.results.slice(-500).map((r) => [r.quoi, r.ms, r.cents, r.replays, r.reprises, r.aides]) });
+      tol: s.hold.tol, tenue: s.hold.holdMs, items: s.results.slice(-500).map((r) => [r.quoi, r.ms, r.cents, r.replays, r.reprises, r.aides]) });
   }
 }
 function saveSession(rec) {
@@ -563,7 +565,7 @@ function diagFile(s = S) {
     meta = { ...commun, reglages: s.r || null, reponses: (s.v || []).map((q) => [q.v, q.rep, Math.round((q.time || 0) * 1000)]), questions: s.questions || [], entendu: s.entendu || [],
       seuils: Object.fromEntries(Object.entries(s.vocs || {}).map(([id, v]) => [id, Math.round(v.seuil * 100) / 100])) };
   } else if (s.kind === 'chant') {
-    meta = { ...commun, tol: TOL, tenue: s.hold.holdMs, reglages: s.r,
+    meta = { ...commun, tol: s.hold.tol, tenue: s.hold.holdMs, reglages: s.r,
       // par exercice chanté : ce qui était demandé, temps (ms), écart médian de chaque note (cents), réécoutes
       resultats: s.results.map((r) => [r.quoi, r.ms, r.cents, r.replays, r.reprises, r.aides]) };
   } else {
@@ -710,11 +712,11 @@ async function shareAudio() {
 // ---------- chant : intervalles, portée, accords ----------
 // Trois temps, sans chronomètre. Écoute : la note de départ sonne au piano (toucher l'exercice la rejoue). Vise : tu cherches
 // la note, la courbe bleue montre ta voix autour d'elle, rien n'est jugé faux. Tiens : la note compte après la tenue réglée
-// dans la bande de ±TOL cents, à l'octave près. Puis la note suivante, puis l'exercice suivant, sans fin.
+// dans la bande de justesse réglée (±35 cents au départ), à l'octave près. Puis la note suivante, puis l'exercice suivant, sans fin.
 async function startChant(exo, mains = false) {
   const au = await ouvrirSon(), banc = await chargerPiano(au.ctx);
   const at = new Date().toISOString(), pitch = new Pitch({ win: 1024 });
-  const s = { kind: 'chant', exo, input: 'chant', r: JSON.parse(JSON.stringify(prefs[exo])), banc, pitch, hold: new Hold({ tol: TOL, holdMs: tenue() }),
+  const s = { kind: 'chant', exo, input: 'chant', r: JSON.parse(JSON.stringify(prefs[exo])), banc, pitch, hold: new Hold({ tol: tolerance(), holdMs: tenue(), fauxCents: AUTRE_NOTE }),
     forced: params.get(IMPOSE[exo]) ? params.get(IMPOSE[exo]).split(',') : null, it: null, j: 0, n: 0, track: [], results: [], replays: 0, reprises: 0, aides: 0, fauxJ: -1, courbe: prefs.courbe, phase: 'ecoute', part: 0,
     level: 0, rate: au.ctx.sampleRate, pcm: [], pcmN: 0, over: false, pause: false, at, id: nouvelId(at), listenFrom: Infinity };
   pitch.onPitch = (q) => onPitch(s, q);
@@ -808,13 +810,13 @@ function onPitch(sess, q) {
   S.part = r.part;
   S.track.push({ t: q.time, c: r.voiced ? r.cents : null });
   if (S.track.length > 100 * (TRACE_S + 1)) S.track.splice(0, 100);
-  if (DEBUG) $('debug').textContent = `v${VERSION} · ${S.rate} Hz · ${q.f0 ? q.f0.toFixed(1) + ' Hz' : 'pas de note'} · netteté ${q.clarity.toFixed(2)} · écart ${r.cents === null ? '?' : Math.round(r.cents) + ' cents'} · bande ±${TOL}, tenue ${S.hold.holdMs} ms · reprises ${S.reprises}`;
+  if (DEBUG) $('debug').textContent = `v${VERSION} · ${S.rate} Hz · ${q.f0 ? q.f0.toFixed(1) + ' Hz' : 'pas de note'} · netteté ${q.clarity.toFixed(2)} · écart ${r.cents === null ? '?' : Math.round(r.cents) + ' cents'} · bande ±${S.hold.tol}, tenue ${S.hold.holdMs} ms · reprises ${S.reprises}`;
   if (!r.done) {
     if (S.j > 0 && now - S.tNote > S.hold.holdMs + CHERCHE_MS) { reprise(); return; }
     if (r.faux !== null) {
       // la note précédente, encore tenue, n'est pas une fausse note
       const d = S.j > 0 ? r.faux + 100 * (cible - S.it.cibles[S.j - 1]) : null;
-      if (d === null || Math.abs(d - 1200 * Math.round(d / 1200)) > TOL + 25) reprise();
+      if (d === null || Math.abs(d - 1200 * Math.round(d / 1200)) > AUTRE_NOTE) reprise();
     }
     return;
   }
@@ -830,7 +832,7 @@ function onPitch(sess, q) {
 }
 
 // En haut : le nom de l'intervalle, le chiffrage de l'accord, ou la portée avec ses notes. Dessous, la courbe de la voix :
-// la ligne du milieu est la note à chanter, la bande bleue ce qu'il faut tenir (±TOL cents), les traits fins marquent les demi-tons.
+// la ligne du milieu est la note à chanter, la bande bleue ce qu'il faut tenir (la justesse réglée), les traits fins marquent les demi-tons.
 const SPAN = 350;                                          // la courbe montre ±350 cents autour de la cible
 function chantLayout() {
   const cs = getComputedStyle($('page'));
@@ -861,7 +863,7 @@ function renderChant() {
     label = accord ? `Accord ${it.titre} : ${n} notes à chanter de bas en haut.` : `${it.dit}${S.exo === 'gammes' ? ` : ${n} notes à chanter` : ''}.`;
   }
   if (S.courbe) {
-    o += `<rect id="bande" x="${r2(xa)}" y="${r2(yc(TOL))}" width="${r2(xb - xa)}" height="${r2(yc(-TOL) - yc(TOL))}" fill="${BLUE}" opacity="0.16"/>`;
+    o += `<rect id="bande" x="${r2(xa)}" y="${r2(yc(S.hold.tol))}" width="${r2(xb - xa)}" height="${r2(yc(-S.hold.tol) - yc(S.hold.tol))}" fill="${BLUE}" opacity="0.16"/>`;
     for (const c of [-300, -200, -100, 100, 200, 300]) o += `<line x1="${r2(xa)}" y1="${r2(yc(c))}" x2="${r2(xb)}" y2="${r2(yc(c))}" stroke="${LINE}" stroke-width="0.6" opacity="0.35"/>`;
     o += `<line x1="${r2(xa)}" y1="${r2(yc(0))}" x2="${r2(xb)}" y2="${r2(yc(0))}" stroke="${BLUE}" stroke-width="1" opacity="0.6"/>`;
     o += `<path id="trace" d="" fill="none" stroke="${BLUE}" stroke-width="${r2(Math.max(2.2, s / 6))}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -904,10 +906,10 @@ const COMMANDES = ['encore', 'suivant', 'réponse', 'stop', 'chant', 'reconnaiss
 // dans une série : la voix livrée ne les contient pas encore.
 const AUTRES_NOMS = { sixte: 9, six: 9, 'six mineur': 8, 'sept mineur': 10, 'sept majeur': 11 };
 const VOCABS = {
-  noms: { titre: 'les noms d\'intervalles', mots: [...NOMS, ...Object.keys(AUTRES_NOMS)], classe: (m) => (m in AUTRES_NOMS ? AUTRES_NOMS[m] - 1 : NOMS.indexOf(m)), cle: 'solfege.noms', livre: 'noms.json', rev: 2 },
-  commandes: { titre: 'les commandes', mots: COMMANDES, classe: (m) => (COMMANDES.includes(m) ? m : -1), cle: 'solfege.voix.commandes', livre: 'voix-commandes.json' },
-  accords: { titre: 'les noms d\'accords', mots: ACCORDS.map((a) => a.dit), classe: (m) => (ACCORDS.find((a) => a.dit === m) || { id: -1 }).id, cle: 'solfege.voix.accords', livre: 'voix-accords.json' },
-  gammes: { titre: 'les noms de gammes', mots: GAMMES.map((g) => g.dit || g.nom), classe: (m) => (GAMMES.find((g) => (g.dit || g.nom) === m) || { id: -1 }).id, cle: 'solfege.voix.gammes', livre: 'voix-gammes.json' },
+  noms: { titre: 'les noms d\'intervalles', mots: [...NOMS, ...Object.keys(AUTRES_NOMS)], classe: (m) => (m in AUTRES_NOMS ? AUTRES_NOMS[m] - 1 : NOMS.indexOf(m)), cle: 'solfege.noms', livre: 'noms.json', rev: 2, rien: ['commandes', 'gammes', 'syllabes', 'piano', 'fin', 'chant'] },
+  commandes: { titre: 'les commandes', mots: COMMANDES, classe: (m) => (COMMANDES.includes(m) ? m : -1), cle: 'solfege.voix.commandes', livre: 'voix-commandes.json', rien: ['piano', 'fin', 'chant'] },
+  accords: { titre: 'les noms d\'accords', mots: ACCORDS.map((a) => a.dit), classe: (m) => (ACCORDS.find((a) => a.dit === m) || { id: -1 }).id, cle: 'solfege.voix.accords', livre: 'voix-accords.json', rien: ['commandes', 'noms', 'syllabes', 'piano', 'fin', 'chant'] },
+  gammes: { titre: 'les noms de gammes', mots: GAMMES.map((g) => g.dit || g.nom), classe: (m) => (GAMMES.find((g) => (g.dit || g.nom) === m) || { id: -1 }).id, cle: 'solfege.voix.gammes', livre: 'voix-gammes.json', rien: ['commandes', 'noms', 'syllabes', 'piano', 'fin', 'chant'] },
 };
 function lireVoix(id = 'noms') {
   try { const v = JSON.parse(localStorage.getItem(VOCABS[id].cle) || 'null'); return v && v.v === 1 && v.series.length ? v : null; } catch (e) { return null; }
@@ -920,14 +922,23 @@ const livres = {};
 const livreDe = (id) => (livres[id] = livres[id] || (!VOCABS[id].livre ? Promise.resolve(null) : fetch(VOCABS[id].livre)).then((r) => (r.ok ? r.json() : null)).catch(() => null));
 const exemples = (g) => g.map(([cls, t]) => ({ cls, f: traits(deballer(t)) }));
 const voixCaches = {};
+let rienPret = null;
+function rienLivre() {
+  if (params.has('sans-rien')) return Promise.resolve(null);
+  if (!rienPret) rienPret = fetch('voix-rien.json').then((r) => (r.ok ? r.json() : null)).then((j) => (j && j.v === 1 ? j : null)).catch(() => null);
+  return rienPret;
+}
 async function voixApprise(id = 'noms') {
   const livre = await livreDe(id), v = lireVoix(id);
   // une série livrée qui vient de cet appareil n'est pas comptée deux fois
   const locales = v ? v.series.filter((q) => !(livre && livre.sources && livre.sources.includes(q.at))) : [];
   const g = [...(livre ? livre.g : []), ...locales.flatMap((q) => q.g)];
   if (!g.length) return null;
-  const cle = (livre ? livre.fait : '') + locales.map((q) => q.at).join();
-  if (!voixCaches[id] || voixCaches[id].cle !== cle) voixCaches[id] = { cle, voix: new Voix(exemples(g)), seuil: 1.08 * Math.max(livre ? livre.loin : 0, v ? v.loin : 0) };
+  // ce qui n'est pas un mot de ce vocabulaire (voix-rien.json) : bruits, piano, voix chantée, mots des autres vocabulaires
+  const rien = await rienLivre(), sources = VOCABS[id].rien || [];
+  const refus = rien ? rien.g.filter(([src]) => sources.includes(src)).map(([, t]) => [RIEN, t]) : [];
+  const cle = (livre ? livre.fait : '') + locales.map((q) => q.at).join() + (rien ? rien.fait : '');
+  if (!voixCaches[id] || voixCaches[id].cle !== cle) voixCaches[id] = { cle, voix: new Voix(exemples([...g, ...refus])), seuil: 1.08 * Math.max(livre ? livre.loin : 0, v ? v.loin : 0) };
   return voixCaches[id];
 }
 // Apprend une série (son à 16 kHz en blocs, journal [[ms, mot]]) et la vérifie : chaque exemple connu contre tous les autres.
@@ -995,9 +1006,9 @@ function onNom(sess, u) {
   if (sess !== S || S.over || S.pause || S.muet || S.etat === 'ok' || u.t1 - u.t0 > 2.5) return;
   const c = partDite(u);                                  // sans ce que le micro a capté des sons de l'app
   if (!c) return;
-  const r = S.voix.classer(traits(c)), retenu = r.dist <= S.seuil && r.autre >= 1.03 * r.dist;
-  if (S.entendu.length < 5000) S.entendu.push([Math.round(u.t0 * 1000), NOMS[r.cls], Math.round(r.dist * 100) / 100, retenu ? 1 : 0, Math.round(r.autre * 100) / 100, Math.round(u.t1 * 1000)]);
-  if (DEBUG) $('debug').textContent = `v${VERSION} · ${S.rate} Hz · ${S.voix.ex.length} exemples · entendu : ${NOMS[r.cls]} à ${r.dist.toFixed(2)} (seuil ${S.seuil.toFixed(2)}, autre nom à ${r.autre.toFixed(2)})${retenu ? '' : ' · écarté'}`;
+  const r = S.voix.classer(traits(c)), retenu = r.cls !== RIEN && r.dist <= S.seuil && r.autre >= 1.03 * r.dist;
+  if (S.entendu.length < 5000) S.entendu.push([Math.round(u.t0 * 1000), NOMS[r.cls] || r.cls, Math.round(r.dist * 100) / 100, retenu ? 1 : 0, Math.round(r.autre * 100) / 100, Math.round(u.t1 * 1000)]);
+  if (DEBUG) $('debug').textContent = `v${VERSION} · ${S.rate} Hz · ${S.voix.ex.length} exemples · entendu : ${NOMS[r.cls] || r.cls} à ${r.dist.toFixed(2)} (seuil ${S.seuil.toFixed(2)}, autre nom à ${r.autre.toFixed(2)})${retenu ? '' : ' · écarté'}`;
   if (!retenu) return;
   const juste = r.cls + 1 === S.it.st;
   if (S.premier === null) { S.premier = juste; S.v.push({ v: juste ? 'ok' : 'faux', cls: r.cls, st: S.it.st, time: (performance.now() - S.t0) / 1000 }); }
@@ -1222,26 +1233,27 @@ function partDite(u) {
 // La fenêtre d'une question jouée s'arrête un quart de seconde après l'attaque de la dernière note (0,56 s au moins) : on
 // peut répondre dès qu'on l'a entendue. Sauf si le micro capte le piano (haut-parleur du téléphone, voiture) : le niveau
 // monte alors de plus de 12 dB sur le fond pendant que l'app joue seule, et la fenêtre couvre tout le son, comme avant.
-// Deux questions jouées sans que le niveau monte : le micro n'entend pas l'app (écouteurs). L'app écoute alors tout le temps,
-// même pendant qu'elle joue ou parle : on peut répondre par-dessus un intervalle rejoué. La mesure continue ; trois
-// questions de suite où le niveau monte dès les premiers instants (personne ne répond si vite, trois fois) : le micro capte
-// l'app, les fenêtres reviennent.
+// Fenêtre d'une question : jusqu'à un quart de seconde après l'attaque de la dernière note (0,56 s au moins) ; le début d'un
+// énoncé qui la chevauche est coupé. Le reste du son du piano, s'il est capté, n'est pas une réponse : la reconnaissance le
+// classe « rien ». Avec des écouteurs le micro n'entend pas l'app du tout : deux questions dont le début (avant qu'on puisse
+// répondre) se joue sans que le niveau monte, et l'app écoute tout le temps, sans rien couper, même pendant qu'elle joue ou
+// parle. Trois questions de suite où le niveau monte dès le début : le micro capte l'app, les fenêtres reviennent.
 const FUITE = { etat: '?', calmes: 0, montees: 0 };       // '?' : pas encore su ; 'non' : le micro n'entend pas l'app ; 'oui'
 function bloquerQuestion(s, total, dernier) {
   const court = Math.max(560, dernier + 250), f = bloquer(court, 0), fond = s.ecoute ? s.ecoute.fond : null;
-  if (fond === null) { f[1] = f[0] + total + 300; return; }
-  const m = { fin: f[1] - 30, max: -Infinity, tot: f[0] + 330, maxTot: -Infinity };
+  if (fond === null) return;
+  // mesure pendant que l'app joue seule : avant la dernière attaque pour un intervalle ou une gamme, 0,4 s pour un accord
+  const m = { fin: f[0] + Math.min(court - 60, Math.max(400, Math.min(dernier, 500))), max: -Infinity };
   s.fuite = m;
   setTimeout(() => {
     if (s.fuite === m) s.fuite = null;
     const monte = m.max > fond + 12, avant = FUITE.etat;
-    if (monte && FUITE.etat !== 'non') f[1] = f[0] + total + 300;
     if (!monte) { FUITE.calmes += 1; FUITE.montees = 0; if (FUITE.calmes >= 2) FUITE.etat = 'non'; }
-    else if (m.maxTot > fond + 12) { FUITE.montees += 1; if (FUITE.montees >= 3) { FUITE.etat = 'oui'; FUITE.calmes = 0; } }
-    if (FUITE.etat !== avant) noter(FUITE.etat === 'non' ? 'le micro n\'entend pas l\'app : écoute continue' : `le micro capte l'app (+${Math.round(m.max - fond)} dB) : réponses attendues après le son`);
-  }, court - 20);
+    else { FUITE.montees += 1; if (FUITE.montees >= 3) { FUITE.etat = 'oui'; FUITE.calmes = 0; } }
+    if (FUITE.etat !== avant) noter(FUITE.etat === 'non' ? 'le micro n\'entend pas l\'app : écoute continue' : `le micro capte l'app (+${Math.round(m.max - fond)} dB) : le début des réponses dites pendant le son est coupé`);
+  }, m.fin - f[0] + 20);
 }
-const mesurerFuite = (s) => { const m = s.fuite, t = performance.now(); if (m && t < m.fin) { const db = 20 * Math.log10(s.ecoute.niveau + 1e-7); if (db > m.max) m.max = db; if (t < m.tot && db > m.maxTot) m.maxTot = db; } };
+const mesurerFuite = (s) => { const m = s.fuite; if (m && performance.now() < m.fin) { const db = 20 * Math.log10(s.ecoute.niveau + 1e-7); if (db > m.max) m.max = db; } };
 // iOS n'autorise la voix de l'app qu'après un premier énoncé lancé par un toucher : on en lance un, vide, au toucher.
 function debloquerVoix() { try { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch (e) { /* voix absente */ } }
 function taire() {
@@ -1435,7 +1447,7 @@ let classerML = function (s, u, garder) {
   for (const id of Object.keys(garder)) {
     const v = s.vocs && s.vocs[id];
     if (!v) continue;
-    const r = v.voix.classer(f, -1, garder[id]), retenu = r.cls !== -1 && r.dist <= v.seuil && r.autre >= 1.03 * r.dist;
+    const r = v.voix.classer(f, -1, garder[id]), retenu = r.cls !== -1 && r.cls !== RIEN && r.dist <= v.seuil && r.autre >= 1.03 * r.dist;
     // par énoncé et par vocabulaire : début et fin dans le son (ms), vocabulaire, nom le plus proche, score, score du deuxième nom, 1 s'il est retenu
     if (s.entendu && s.entendu.length < 5000) s.entendu.push([Math.round(u.t0 * 1000), Math.round(u.t1 * 1000), id, r.cls, Math.round(r.dist * 100) / 100, Math.round(r.autre * 100) / 100, retenu ? 1 : 0]);
     if (retenu && (!best || r.dist < best.dist)) best = { id, cls: r.cls, dist: r.dist };
@@ -1604,7 +1616,8 @@ function seanceLue(r) {
     if (CHANTS.includes(exo)) {
       const cle = (q) => (exo === 'intervalles' ? Math.abs(q[0][1] - q[0][0]) : exo === 'portee' ? Math.abs((midiOf(q[0][1][0]) + q[0][1][1]) - (midiOf(q[0][0][0]) + q[0][0][1])) : q[0][0]);
       const items = it.map((q) => ({ cle: cle(q), ok: !q[4] && !q[5] }));
-      return { ...base, n: items.length, ok: items.filter((q) => q.ok).length, dur: it.reduce((a, q) => a + (q[1] || 0), 0) / 1000, items };
+      // écarts des notes tenues, en cents (médiane de chaque tenue ; la première note d'un intervalle est donnée, pas chantée)
+      return { ...base, n: items.length, ok: items.filter((q) => q.ok).length, dur: it.reduce((a, q) => a + (q[1] || 0), 0) / 1000, items, ecarts: it.flatMap((q) => (Array.isArray(q[2]) ? q[2] : [])) };
     }
   } catch (e) { /* séance d'un format inconnu */ }
   return null;
@@ -1639,7 +1652,9 @@ function bilanDe(exo, seances, now = Date.now()) {
   }).sort((a, b) => a.acc - b.acc || b.n - a.n);
   const dernier = jours[jours.length - 1], n30 = mois.reduce((a, q) => a + q.n, 0), ok30 = mois.reduce((a, q) => a + q.ok, 0);
   const lus = mois.filter((q) => q.rate), cadence = exo === 'notes' && lus.length ? Math.round(lus.reduce((a, q) => a + q.rate * q.n, 0) / lus.reduce((a, q) => a + q.n, 0)) : null;
-  return { exo, points: jours.slice(-12).map((d) => ({ jour: d.jour, acc: pct(d.ok, d.n), n: d.n })), acc: pct(dernier.ok, dernier.n), acc30: n30 ? pct(ok30, n30) : null, n30,
+  const ec = mois.flatMap((q) => q.ecarts || []);
+  const precision = ec.length >= 5 ? { abs: Math.round(ec.reduce((a, v) => a + Math.abs(v), 0) / ec.length), biais: Math.round(ec.reduce((a, v) => a + v, 0) / ec.length), n: ec.length } : null;
+  return { exo, precision, points: jours.slice(-12).map((d) => ({ jour: d.jour, acc: pct(d.ok, d.n), n: d.n })), acc: pct(dernier.ok, dernier.n), acc30: n30 ? pct(ok30, n30) : null, n30,
     dur30: mois.reduce((a, q) => a + q.dur, 0), seances30: mois.length, cadence, faibles };
 }
 function semaine(seances, now = Date.now()) {
@@ -1752,6 +1767,8 @@ function ouvrirProgres(exo = null) {
     h += `<p class="chiffre">${b.acc} %<small>${chant ? 'du premier coup' : 'justes'}, dernier jour</small></p>`;
     h += `<div class="tendance">${tendanceSVG(b.points, 280, 56, true)}</div>`;
     if (b.acc30 !== null) h += `<p class="compte">30 jours : ${b.acc30} % · ${b.n30} ${exo === 'notes' ? 'notes' : chant ? 'exercices' : 'réponses'} · ${dureeDite(b.dur30)}${b.cadence ? ` · ${b.cadence} justes par minute` : ''}</p>`;
+    // chant : à combien de cents de la note les tenues validées tombent, et de quel côté
+    if (b.precision) h += `<p class="compte">Notes tenues à ${b.precision.abs} cents près en moyenne${Math.abs(b.precision.biais) >= 5 ? `, plutôt trop ${b.precision.biais < 0 ? 'bas' : 'haut'} (${b.precision.biais > 0 ? '+' : '−'}${Math.abs(b.precision.biais)})` : ''}</p>`;
     const faibles = exo === 'notes' ? [] : b.faibles.slice(0, 6);
     if (exo === 'notes') { HISTO.liste = notesPar(seances); if (HISTO.liste.length) h += '<p class="rubrique">Note par note, sur 30 jours</p><div id="histo-bloc"></div>'; }
     if (faibles.length) {
@@ -1831,6 +1848,8 @@ function reglagesHTML() {
       if (e === 'intervalles') h += rang('', coches(e, [['depart', 'Chanter d\'abord la note de départ']], (v) => !!r[v]));
     }
     const t = prefs.tenue;
+    // justesse : l'écart toléré autour de la note, en cents (100 cents = un demi-ton)
+    h += rang('Justesse (cents)', radios('tol', TOLS.map((v) => [v, `±${v}`]), prefs.tol));
     h += rang('Tenue de la note', `<div class="pas"><button type="button" data-a="pas" data-k="tenue" data-v="-1" aria-label="Tenue plus courte"${t > 300 ? '' : ' disabled'}>−</button><output>${(t / 1000).toFixed(1).replace('.', ',')} s</output>`
       + `<button type="button" data-a="pas" data-k="tenue" data-v="1" aria-label="Tenue plus longue"${t < 2000 ? '' : ' disabled'}>+</button></div>`);
     h += rang('', coches('courbe', [['courbe', 'Courbe de la voix']], () => prefs.courbe));
@@ -1887,7 +1906,9 @@ function reglage(b) {
   }
   if (a === 'serie') { $('sheet').hidden = true; savePrefs(); lancer('enreg', { vocab: 'noms', retour: 'noms' }); return; }
   if (a === 'voc') { $('sheet').hidden = true; savePrefs(); lancer('enreg', { vocab: v, retour: S.exo }); return; }
-  if (a === 'set') {
+  if (a === 'set' && k === 'tol') {
+    prefs.tol = +v;
+  } else if (a === 'set') {
     const [e, c] = k.split('.'); prefs[e][c] = v;
     if (k === 'notes.input' && v === 'midi') midi.open().catch(() => { midi.refus = true; }).then(() => { if (!$('sheet').hidden) $('reglages').innerHTML = reglagesHTML(); });
   } else if (a === 'tog' && k === 'courbe') {

@@ -120,14 +120,18 @@ export function dtw(a, b, plafond = Infinity) {
 // Voix apprise : des exemples { cls, f } (f = traits). Le score d'un nom est la moyenne de ses deux exemples les plus
 // proches (un seul exemple voisin par hasard ne suffit pas) ; classer() rend le meilleur nom, son score, et le score du
 // deuxième nom. `sauf` écarte un exemple (vérification de chaque exemple contre tous les autres).
+// RIEN : la classe de ce qui n'est pas un mot attendu (bruits, piano, voix chantée, mots d'un autre vocabulaire). Un son qui
+// en est le plus proche n'est pas une réponse. Ses exemples sont toujours comparés, quels que soient les noms admis.
+export const RIEN = 'rien';
 export class Voix {
   constructor(exemples) { this.ex = exemples; }
   // garder(cls) : ne comparer qu'aux noms admis à cet instant (les autres exemples ne sont même pas calculés).
   classer(f, sauf = -1, garder = null) {
     const par = new Map();
     this.ex.forEach((e, i) => {
-      if (i === sauf || (garder && !garder(e.cls))) return;
-      const d = dtw(f, e.f), a = par.get(e.cls) || [Infinity, Infinity];
+      if (i === sauf || (garder && e.cls !== RIEN && !garder(e.cls))) return;
+      // un exemple plus loin que les deux meilleurs de son nom ne change rien : l'alignement s'arrête dès qu'il les dépasse
+      const a = par.get(e.cls) || [Infinity, Infinity], d = dtw(f, e.f, a[1]);
       if (d < a[0]) { a[1] = a[0]; a[0] = d; } else if (d < a[1]) a[1] = d;
       par.set(e.cls, a);
     });

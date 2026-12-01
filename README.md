@@ -50,7 +50,18 @@ après quinze secondes, puis l'app écoute en silence. Progrès est grisé penda
 - Sons de réponse (juste, faux, déclic de note tenue) : dans tous les exercices, mains libres ou non, deux fois plus forts
   qu'avant. Lecture de notes : son d'erreur seulement, au toucher et au clavier MIDI ; aucun à la voix (le micro
   l'entendrait). Un exercice au toucher ouvre le son, sans micro, au premier son.
-- À voir avec le son des séances : un bruit qui n'est pas un mot est souvent pris pour un nom (seuil large).
+- Faux déclenchements (1er décembre) : mesuré, un son qui n'est pas un mot était pris pour un nom une fois sur trois (bruits
+  40/115, piano capté 18/40) : le score d'alignement sépare mal un mot d'un bruit. Remède : une classe « rien »
+  (`voix-rien.json`, 295 exemples : mots d'Hugo des autres vocabulaires, syllabes de notes, piano de l'app entier et sans
+  son début, voix fredonnée de synthèse ; `node outils/voix_rien.mjs`). Un son dont le plus proche voisin est « rien »
+  n'est pas une réponse. Chaque vocabulaire ne prend que les sources qui ne se confondent pas avec ses mots (`rien:` dans
+  `VOCABS`). Mesure sur des sons jamais appris (`node outils/voix_rien_eval.mjs`, bruits ESC-50 pour l'évaluation
+  seulement) : 0 faux déclenchement sur 195 pour chaque vocabulaire ; vrais mots, chaque exemple contre tous les autres :
+  intervalles 117 → 116 justes (4 → 2 faux), commandes 32 → 30, accords 30 → 28 (11 → 3 faux), gammes 48 → 47.
+  `?sans-rien` la coupe. Le calcul passe de 19 à 56 ms par son (alignements abandonnés tôt).
+- Fenêtre d'une question (1er décembre) : toujours 0,25 s après l'attaque de la dernière note, même si le micro capte le
+  piano (sa fin est classée « rien »). La mesure « le micro entend-il l'app ? » se fait avant la dernière attaque, quand
+  personne ne peut encore répondre : répondre vite n'empêche plus de passer en écoute continue.
 - Micro : un seul accès pour tout le mode, à son activation ; l'accueil, le choix à la voix et les exercices gardent le même
   micro (× ou « stop » dans un exercice ramène à l'accueil, qui écoute). Les réglages d'un exercice mains libres ne rendent
   pas le micro. L'app ne rouvre jamais le micro d'elle-même : sur iPhone, chaque réouverture redemande l'autorisation.
@@ -75,6 +86,16 @@ après quinze secondes, puis l'app écoute en silence. Progrès est grisé penda
 - Non vérifié sur iPhone : les phrases enregistrées avec le micro ouvert (le remède à la panne des versions .4 et .5), le son
   par Bluetooth (le micro des écouteurs ou de la voiture peut faire passer le son en qualité téléphone), la reconnaissance
   dans le bruit d'une voiture. Tests : `tests/e2e_mains.py`.
+
+## Justesse au chant
+
+Réglage « Justesse (cents) » des exercices de chant : ±50, ±35 (départ, depuis le 1er décembre) ou ±25. À ±50, une note à
+mi-chemin entre deux demi-tons passait : une tierce majeure chantée 45 cents trop bas, « plutôt une tierce mineure », était
+validée. La note compte quand la médiane de la tenue est dans la bande ; à 75 cents et plus, c'est une autre note (reprise).
+Simulation (`node outils/chant_precision.mjs`, voix de synthèse avec vibrato, dérive, bruit, par la vraie chaîne) : la
+mesure de hauteur est juste au cent près ; à ±25 comme à ±20, une voix juste est validée en 0,9 s, vibrato de ±40 compris ;
+la tierce pure (−14 cents) passe partout ; la bande utile vaut la bande réglée plus la dérive de la voix. Progrès › Chant
+affiche l'écart moyen des notes tenues et leur tendance (trop bas, trop haut). Tests : `tests/e2e_justesse.py`.
 
 ## Progrès
 
