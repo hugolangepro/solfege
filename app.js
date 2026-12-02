@@ -6,7 +6,7 @@ import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, RIEN, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-12-01.1';
+const VERSION = '2026-12-02.1';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -314,7 +314,7 @@ function layout() {
   const cs = getComputedStyle($('page'));
   const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
   const W = Math.floor(Math.min(window.innerWidth - padX, 760));
-  const avail = window.innerHeight - padY - 44 - 52 - (DEBUG ? 60 : 0) - (S.input === 'touches' ? 124 : 0);
+  const avail = window.innerHeight - padY - 44 - 60 - (DEBUG ? 60 : 0) - (S.input === 'touches' ? 124 : 0);
   const H = (s) => metrics(s, S.clefs, S.et).H;
   let s = Math.min(Math.floor(W / 32 * 2) / 2, 20);
   while (s > 7 && nSys * H(s) + (nSys - 1) * 8 > avail) s -= 0.5;

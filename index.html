@@ -70,6 +70,10 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
 #bar, #sheet-bar { width: 100%; max-width: 760px; height: 44px; display: flex; align-items: center; justify-content: space-between; flex: none; }
 #quit, #fermer { width: 44px; height: 44px; margin-left: -12px; font-size: 30px; line-height: 1; color: var(--soft); }
 #regler, #mic { width: 44px; height: 44px; display: grid; place-items: center; color: var(--soft); }
+/* Le micro (couper, rétablir) est en bas à droite, sous le pouce ; la ligne de résultat reste centrée. */
+#bas { width: 100%; display: grid; grid-template-columns: 52px 1fr 52px; align-items: center; min-height: 52px; }
+#mic { width: 52px; height: 52px; }
+#mic[hidden] { display: none; }
 #regler { margin-right: -10px; }
 #mic .barre { display: none; }
 #mic[aria-pressed="true"] .barre { display: inline; }
@@ -162,13 +166,6 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
 <main id="page" hidden>
   <div id="bar">
     <button type="button" id="quit" aria-label="Quitter l'exercice">×</button>
-    <button type="button" id="mic" aria-label="Couper le micro" aria-pressed="false">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-        <rect id="niveau" x="9" y="3" width="6" height="11" rx="3" fill="#1F4E8C" fill-opacity="0"/>
-        <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>
-        <line class="barre" x1="4.5" y1="3.5" x2="19.5" y2="20.5"/>
-      </svg>
-    </button>
     <button type="button" id="regler" aria-label="Réglages">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
         <circle cx="12" cy="12" r="6.6" stroke-width="1.5"/><circle cx="12" cy="12" r="2.4" stroke-width="1.5"/>
@@ -186,7 +183,17 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
       <button type="button" class="blanche" data-t="0" aria-label="do"></button><button type="button" class="blanche" data-t="1" aria-label="ré"></button><button type="button" class="blanche" data-t="2" aria-label="mi"></button><button type="button" class="blanche" data-t="3" aria-label="fa"></button><button type="button" class="blanche" data-t="4" aria-label="sol"></button><button type="button" class="blanche" data-t="5" aria-label="la"></button><button type="button" class="blanche" data-t="6" aria-label="si"></button>
       <i class="noire" style="left: calc(100% / 7 * 1 - 100% / 7 * 0.29)"></i><i class="noire" style="left: calc(100% / 7 * 2 - 100% / 7 * 0.29)"></i><i class="noire" style="left: calc(100% / 7 * 4 - 100% / 7 * 0.29)"></i><i class="noire" style="left: calc(100% / 7 * 5 - 100% / 7 * 0.29)"></i><i class="noire" style="left: calc(100% / 7 * 6 - 100% / 7 * 0.29)"></i>
     </div>
-    <p id="result" role="status"></p>
+    <div id="bas">
+      <span></span>
+      <p id="result" role="status"></p>
+      <button type="button" id="mic" aria-label="Couper le micro" aria-pressed="false">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+        <rect id="niveau" x="9" y="3" width="6" height="11" rx="3" fill="#1F4E8C" fill-opacity="0"/>
+        <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>
+        <line class="barre" x1="4.5" y1="3.5" x2="19.5" y2="20.5"/>
+      </svg>
+    </button>
+    </div>
     <pre id="debug" hidden></pre>
   </div>
 </main>
