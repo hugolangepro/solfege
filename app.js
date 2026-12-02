@@ -1,12 +1,12 @@
 // Solfège : lecture de notes et chant, sans fin. Interface minimale.
 import { loadModel, Recognizer, Resampler, Suivi, SYLLABES } from './engine.js';
 import { Pitch } from './pitch.js';
-import { INTERVALLES, ACCORDS, GAMMES, gammeCourt, gammeDit, memesNotes, sensDe, chiffrage, racineNom, racineParlee, tirerIntervalle, tirerPortee, tirerAccord, tirerGamme, midiOf, Hold } from './chant.js';
+import { INTERVALLES, ACCORDS, GAMMES, gammeCourt, gammeDit, memesNotes, sensDe, chiffrage, racineNom, racineParlee, tirerIntervalle, tirerPortee, tirerAccord, tirerGamme, couleurGamme, midiOf, Hold } from './chant.js';
 import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, RIEN, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-12-02.1';
+const VERSION = '2026-12-02.2';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -40,7 +40,7 @@ const prefs = {
   gammes: { types: ['majeure', 'mineure', 'harmonique', 'pentaMaj', 'pentaMin'], montant: true, descendant: false },
   rIntervalles: { iv: TOUS.slice(), melodique: true, harmonique: false, montant: true, descendant: true, ecart: 600 },
   rAccords: { types: ACCORDS.map((a) => a.id), plaque: true, arpege: false },
-  rGammes: { types: ['majeure', 'mineure', 'harmonique', 'pentaMaj', 'pentaMin'], montant: true, descendant: false },
+  rGammes: { types: ['majeure', 'mineure', 'harmonique', 'pentaMaj', 'pentaMin'], montant: true, descendant: false, jeu: 'gamme' },
 };
 try {
   const lu = JSON.parse(localStorage.getItem('solfege.prefs') || '{}') || {};
@@ -1085,7 +1085,7 @@ function suivantReco() {
     it = { ...q, notes: q.tons, jeu: un([r.plaque !== false && 'harm', r.arpege && 'mel'].filter(Boolean)), quoi: [q.id, q.racine] };
   } else {
     const q = tirerGamme(r, Math.random, s.it);
-    it = { ...q, jeu: 'mel', quoi: [q.id, q.racine, q.sens] };
+    it = { ...q, jeu: r.jeu === 'couleur' ? 'couleur' : 'mel', quoi: [q.id, q.racine, q.sens] };
   }
   it.quoi.push(it.jeu);
   s.it = it; s.etat = 'attend'; s.premier = null; s.faux = new Set(); s.bon = null; s.ecoutes = 0; s.attend = false; s.erreurs = 0;
@@ -1100,6 +1100,15 @@ async function sonPret() {
   try { await ouvrirSon(false); s.banc = await chargerPiano(AU.ctx); } catch (e) { return false; }
   return S === s;
 }
+// Couleur d'une gamme : l'accord de tonique, puis une mélodie tirée à chaque écoute (couleurGamme).
+async function jouerCouleur(id, racine) {
+  if (!(await sonPret())) return;
+  const c = couleurGamme(id, racine);
+  couper(AU.ctx);
+  for (const q of c.sons) jouer(AU.ctx, S.banc, q.m, q.d, q.g, q.t);
+  if (S.mains) bloquerQuestion(S, c.fin * 1000, c.dernier * 1000);
+  return c.fin * 1000;
+}
 async function jouerNotes(notes, jeu) {
   if (!(await sonPret())) return;
   const n = notes.length, mel = jeu === 'mel', gamme = S.exo === 'rGammes';
@@ -1111,13 +1120,14 @@ async function jouerNotes(notes, jeu) {
   if (S.mains) bloquerQuestion(S, total, mel ? (n - 1) * pas * 1000 : 0);
   return total;
 }
-const jouerReco = (jeu) => jouerNotes(S.it.notes, jeu || S.it.jeu);
+const jouerReco = (jeu) => ((jeu || S.it.jeu) === 'couleur' ? jouerCouleur(S.it.id, S.it.racine) : jouerNotes(S.it.notes, jeu || S.it.jeu));
 // Une réponse barrée, jouée sur la même fondamentale, dans le même sens et de la même façon que la question.
 function ecouterReponse(val) {
   const it = S.it;
   let notes;
   if (S.exo === 'rIntervalles') notes = [it.ref, it.ref + it.sens * +val];
   else if (S.exo === 'rAccords') notes = ACCORDS.find((a) => a.id === val).tons.map((t) => 48 + it.racine + t);
+  else if (it.jeu === 'couleur') { jouerCouleur(val, it.racine); return; }
   else { const h = [...GAMMES.find((g) => g.id === val).tons, 12].map((t) => 48 + it.racine + t); notes = it.sens > 0 ? h : h.reverse(); }
   jouerNotes(notes, it.jeu);
 }
@@ -1833,7 +1843,10 @@ function reglagesHTML() {
       h += rang('Accords', coches(`${e}.types`, ACCORDS.map((a) => [a.id, chiffrage(0, a.id)]), (v) => r.types.includes(v)));
       h += rang('Notes jouées', coches(e, [['plaque', 'Ensemble'], ['arpege', 'L\'une après l\'autre']], (v) => !!r[v]));
     } else {
-      h += gammes(e) + rang('Sens', coches(e, [['montant', 'Montant'], ['descendant', 'Descendant']], (v) => !!r[v]));
+      // jeu : la gamme montée ou descendue, ou sa couleur (l'accord de tonique puis une mélodie tirée à chaque écoute)
+      if (e === 'rGammes') h += gammes(e) + rang('Jeu', radios('rGammes.jeu', [['gamme', 'Gamme'], ['couleur', 'Couleur']], r.jeu === 'couleur' ? 'couleur' : 'gamme'))
+        + (r.jeu === 'couleur' ? '' : rang('Sens', coches(e, [['montant', 'Montant'], ['descendant', 'Descendant']], (v) => !!r[v])));
+      else h += gammes(e) + rang('Sens', coches(e, [['montant', 'Montant'], ['descendant', 'Descendant']], (v) => !!r[v]));
     }
   } else {
     if (e === 'accords') {
