@@ -152,6 +152,71 @@ export function couleurGamme(id, racine, rnd = Math.random) {
   return { sons, fin: t + 0.6, dernier: t - 1.6 };
 }
 
+// Couleur 2 : la gamme entendue comme une phrase de piano, pas comme une suite de notes posées. L'accord de tonique est
+// replaqué doucement sous chaque geste (les échantillons du piano durent 2,6 s : le replaquer est la seule façon de le
+// faire durer). Au-dessus, trois gestes en croches régulières (0,22 s), séparés par une respiration : la gamme montée ou
+// descendue, une arche, des tierces brisées, une marche par groupes de trois ou quatre, une broderie, un arpège rempli.
+// Aucune note n'est allongée pour sa couleur : seule la dernière note d'un geste dure, comme une fin de phrase. La ligne
+// passe par toutes les notes de la gamme, deux fois au moins par celles qui font sa couleur, déborde un peu de l'octave
+// (deux notes dessous, deux dessus) et finit par degrés conjoints sur la tonique. Les notes sur le temps et les notes hautes
+// sont un peu plus fortes, les attaques décalées de quelques millisecondes : assez pour ne pas sonner à la machine.
+export function couleurGamme2(id, racine, rnd = Math.random) {
+  const tons = GAMMES.find((g) => g.id === id).tons, n = tons.length, tierce = tons.includes(4) ? 4 : 3, quinte = tons.includes(7) ? 7 : 6;
+  const propres = PROPRES[id] || tons.filter((x) => !REPERE[tierce].includes(x));
+  const st = (k) => tons[((k % n) + n) % n] + 12 * Math.floor(k / n);        // degré (il peut sortir de l'octave) → demi-tons
+  const bas = -2, haut = racine > 8 ? n + 1 : n + 2, base = 48 + racine;     // en haut du clavier, une note de moins : le piano enregistré s'arrête au do5
+  const alea = (k) => Math.floor(rnd() * k), suite = (a, d, L) => Array.from({ length: L }, (_, i) => a + i * d);
+  const i3 = tons.indexOf(tierce), i5 = tons.indexOf(quinte);
+  const GESTES = [
+    (a, d) => suite(a, d, 5 + alea(4)),                                                                      // la gamme
+    (a, d) => { const h = 3 + alea(3); return [...suite(a, d, h + 1), ...suite(a + d * (h - 1), -d, h)]; },  // arche : aller et retour
+    (a, d) => { const l = []; for (let i = 0, g = 3 + alea(2); i < g; i++) l.push(a + i * d, a + (i + 2) * d); return l; },   // tierces brisées
+    (a, d) => { const l = [], t = 3 + alea(2); for (let i = 0, g = t === 3 ? 2 + alea(2) : 2; i < g; i++) l.push(...suite(a + i * d, d, t)); return l; },   // marche
+    (a, d) => [a, a + d, a, a - d, a, ...suite(a + d, d, 3 + alea(3))],                                      // broderie, puis la gamme
+  ];
+  const dedans = (l) => l.every((k) => k >= bas && k <= haut);
+  let gestes = null;
+  for (let essai = 0; essai < 3000 && !gestes; essai++) {
+    const l = [], types = [0, 1, 2, 3, 4];
+    // premier geste : il part d'une note de l'accord (une fois sur quatre, l'arpège de l'accord puis la descente)
+    const a0 = pick([0, i3, i5, n].filter((k) => k >= 0), rnd);
+    if (rnd() < 0.25) l.push([0, i3, i5, n, ...suite(n - 1, -1, 3 + alea(3))].filter((k) => k >= 0));
+    else l.push(GESTES[types.splice(alea(types.length), 1)[0]](a0, a0 > n / 2 ? -1 : 1));
+    // deuxième geste : il repart tout près de la fin du premier, plutôt vers le milieu
+    let p = l[0][l[0].length - 1];
+    const a1 = p + pick([-2, -1, 1, 2], rnd), versBas = a1 > n / 2 + 1 ? 0.8 : a1 < n / 2 - 1 ? 0.2 : 0.5;
+    l.push(GESTES[types.splice(alea(types.length), 1)[0]](a1, rnd() < versBas ? -1 : 1));
+    // dernier geste : par degrés conjoints jusqu'à la tonique, en s'en éloignant d'abord s'il en part trop près
+    p = l[1][l[1].length - 1];
+    const T = rnd() < 0.5 ? 0 : n, a2 = p + pick([-1, 1], rnd);
+    let fin;
+    if (Math.abs(a2 - T) >= 3) fin = suite(a2, Math.sign(T - a2), Math.abs(a2 - T) + 1);
+    else { const q = T === 0 ? 4 + alea(2) : n - 4 - alea(2), d = Math.sign(q - a2) || 1; fin = [...suite(a2, d, Math.abs(q - a2)), ...suite(q, Math.sign(T - q), Math.abs(q - T) + 1)]; }
+    l.push(fin);
+    const tout = l.flat(), vues = tout.map((k) => st(k) % 12);
+    if (!l.every(dedans) || tout.length < 16 || tout.length > 23) continue;
+    if (tout.some((k, i) => i && k === tout[i - 1])) continue;                 // pas de note répétée
+    if (new Set(vues).size !== n || propres.some((x) => vues.filter((v) => v === x).length < 2)) continue;
+    gestes = l;
+  }
+  if (!gestes) gestes = [suite(0, 1, n + 1), suite(n - 1, -1, n), suite(1, 1, n), suite(n - 1, -1, n)];   // secours : la gamme, deux fois
+  const PAS = 0.22, accord = [0, tierce, quinte], sons = [];
+  let t = 0.6, dernier = 0;
+  for (const x of accord) sons.push({ m: base + x, t: 0, d: 2.6, g: 0.5 });
+  gestes.forEach((g, gi) => {
+    const ultime = gi === gestes.length - 1;
+    if (gi) for (const x of accord) sons.push({ m: base + x, t, d: 2.6, g: 0.28 });
+    g.forEach((k, i) => {
+      const fin = i === g.length - 1, tenue = fin ? (ultime ? 1.6 : 2 * PAS) : PAS;
+      const force = (0.6 + 0.2 * (k - bas) / (haut - bas) + (i % 2 ? 0 : 0.06)) * (fin && !ultime ? 0.9 : 1);
+      if (fin && ultime) { dernier = t; for (const x of accord) sons.push({ m: base + x, t, d: 2.4, g: 0.4 }); }
+      sons.push({ m: base + 12 + st(k), t: t + (i && !(fin && ultime) ? (rnd() - 0.5) * 0.014 : 0), d: tenue + 0.3, g: Math.round(force * 100) / 100 });
+      t += tenue + (fin && !ultime ? PAS : 0);                               // respiration entre deux gestes
+    });
+  });
+  return { sons, fin: t + 0.6, dernier, gestes };
+}
+
 // Jugement d'une note chantée, sans chronomètre. Chaque appel reçoit une mesure de hauteur (toutes les 10 ms).
 // La note compte quand la voix tient `holdMs` dans la bande de ±`tol` cents autour de la cible, à l'octave près :
 // on écarte les `skipMs` premières millisecondes d'une émission (la voix cherche), on juge la médiane (le vibrato passe),
