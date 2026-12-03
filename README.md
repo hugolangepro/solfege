@@ -11,7 +11,11 @@ Adresse : https://hugolangepro.github.io/solfege/
 - L'accueil liste les exercices : Lecture (Notes, Intervalles), Chant (Intervalles, Portée, Accords, Gammes) et Reconnaissance (Intervalles, Accords, Gammes). Un exercice ne s'arrête pas :
   il tourne jusqu'à ce qu'on le quitte (×). « Réglages », en haut de l'exercice, le met en attente et ne montre que les
   réglages de cet exercice ; à la fermeture il reprend, ou repart avec les nouveaux réglages. On change d'exercice depuis l'accueil.
-  Dans un exercice à la voix, le bouton du micro (ouvrir, couper) est en bas à droite, sous le pouce (2 décembre).
+  Commandes d'un exercice (3 décembre) : une seule rangée centrée, en bas, sous le pouce : les écoutes (notes ensemble, notes
+  l'une après l'autre : icônes nues, des actions), puis le micro, dans un cercle (un état : ouvert ou coupé). La ligne d'état
+  est juste au-dessus. En haut, × à gauche, réglages à droite et, au milieu, les écouteurs de Mains libres dans les exercices
+  qui s'y prêtent (Chant sauf Portée, Reconnaissance) : on le touche une fois, le même exercice repart à la voix ; le toucher
+  de nouveau le fait repartir au toucher. Le mode vaut ensuite pour l'accueil (× ramène à l'accueil à l'écoute).
 - Cinq touches rapides sur le titre activent le mode diagnostic : syllabes entendues à l'écran, et partage du son de la séance depuis les réglages.
 
 ## Mains libres

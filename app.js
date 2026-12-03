@@ -6,7 +6,7 @@ import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, RIEN, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-12-02.2';
+const VERSION = '2026-12-03.1';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -216,6 +216,9 @@ async function lancer(exo, opts = {}) {
     pl.hidden = S.exo === 'gammes'; pl.innerHTML = ICONE.ensemble();
     ar.innerHTML = S.exo === 'gammes' ? ICONE.ecouter() : ICONE.suite(); ar.setAttribute('aria-label', S.exo === 'gammes' ? 'Écouter la gamme' : 'Les notes l\'une après l\'autre');
     $('mic').hidden = direct(S) || S.input === 'toucher'; $('clavier').hidden = !(S.kind === 'notes' && S.input === 'touches'); $('mic').disabled = S.kind === 'enreg'; $('mic').setAttribute('aria-pressed', 'false'); $('mic').setAttribute('aria-label', 'Couper le micro');
+    // Mains libres se prend ou se quitte dans l'exercice, quand il s'y prête ; la rangée du bas disparaît quand elle est vide.
+    $('ml').hidden = !(ML_OK.includes(S.exo) && (S.kind === 'chant' || S.kind === 'reco')); $('ml').setAttribute('aria-pressed', String(!!S.mains));
+    $('commandes').hidden = $('aides').hidden && $('mic').hidden;
     show('page'); render(); ligne(); levelLoop();
     if (S && !direct(S) && S.input !== 'toucher') {
       // aucun son reçu après trois secondes : le contexte audio attend un geste, une touche sur la page le relance
@@ -314,7 +317,7 @@ function layout() {
   const cs = getComputedStyle($('page'));
   const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
   const W = Math.floor(Math.min(window.innerWidth - padX, 760));
-  const avail = window.innerHeight - padY - 44 - 60 - (DEBUG ? 60 : 0) - (S.input === 'touches' ? 124 : 0);
+  const avail = window.innerHeight - padY - 44 - (direct(S) ? 60 : 92) - (DEBUG ? 60 : 0) - (S.input === 'touches' ? 124 : 0);
   const H = (s) => metrics(s, S.clefs, S.et).H;
   let s = Math.min(Math.floor(W / 32 * 2) / 2, 20);
   while (s > 7 && nSys * H(s) + (nSys - 1) * 8 > avail) s -= 0.5;
@@ -1566,6 +1569,16 @@ function basculerML() {
   if (!voixPrete()) debloquerVoix();
   lancer('menuML');
 }
+// Dans un exercice qui s'y prête : le même exercice repart en mains libres, ou au toucher. Le mode vaut ensuite pour
+// l'accueil aussi (× y ramène, à l'écoute, comme si le mode avait été pris depuis l'accueil).
+function basculerMLExo() {
+  if (occupe || !S || S.over || !ML_OK.includes(S.exo) || (S.kind !== 'chant' && S.kind !== 'reco')) return;
+  const exo = S.exo;
+  if (S.mains) { ML = false; taire(); lancer(exo); return; }
+  ML = true;
+  chargerVoix().then(() => chaufferVoix());
+  lancerDepuisAccueil(exo);
+}
 // Choix de l'exercice à la voix : « chant » ou « reconnaissance », puis « intervalles », « accords » ou « gammes ».
 async function startMenuML() {
   const au = await ouvrirSon(true);
@@ -2020,6 +2033,7 @@ document.addEventListener('keydown', (e) => {
   onTouche(i);
 });
 $('mainslibres').innerHTML = ICONE.ecouteurs(36);
+$('ml').innerHTML = ICONE.ecouteurs(24);
 $('progres').innerHTML = ICONE.progres(36);
 $('progres').addEventListener('click', () => { if (!occupe && !S) ouvrirProgres(); });
 // barres des notes : toucher ou glisser choisit la note (la colonne entière répond, pas seulement la barre)
@@ -2044,6 +2058,7 @@ $('quit').addEventListener('click', () => {
 });
 $('regler').addEventListener('click', ouvrirReglages);
 $('mic').addEventListener('click', micro);
+$('ml').addEventListener('click', basculerMLExo);
 $('aides').addEventListener('click', (e) => { const b = e.target.closest('button[data-h]'); if (b) aide(b.dataset.h); });
 $('fermer').addEventListener('click', () => (progresVue ? fermerProgres() : fermerReglages()));
 $('reglages').addEventListener('click', (e) => {
