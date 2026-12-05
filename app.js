@@ -1,12 +1,12 @@
 // Solfège : lecture de notes et chant, sans fin. Interface minimale.
 import { loadModel, Recognizer, Resampler, Suivi, SYLLABES } from './engine.js';
 import { Pitch } from './pitch.js';
-import { INTERVALLES, ACCORDS, GAMMES, gammeCourt, gammeDit, memesNotes, sensDe, chiffrage, racineNom, racineParlee, tirerIntervalle, tirerPortee, tirerAccord, tirerGamme, couleurGamme, couleurGamme2, midiOf, Hold } from './chant.js';
+import { INTERVALLES, ACCORDS, GAMMES, gammeCourt, gammeDit, memesNotes, sensDe, chiffrage, racineNom, racineParlee, tirerIntervalle, tirerPortee, tirerAccord, tirerGamme, couleurGamme, couleurGamme2, natureAccord, midiOf, Hold } from './chant.js';
 import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, RIEN, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-12-03.2';
+const VERSION = '2026-12-05.1';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -1139,7 +1139,7 @@ function ecouterReponse(val) {
 function renderReco() {
   if (!S || S.kind !== 'reco' || !S.it) return;
   const r = S.r, it = S.it, liste = S.exo === 'rIntervalles' ? r.iv.map((st) => [st, INTERVALLES[st].court])
-    : S.exo === 'rAccords' ? ACCORDS.filter((a) => r.types.includes(a.id)).map((a) => [a.id, chiffrage(it.racine, a.id, racineNom(it.racine, it.id))])   // une seule écriture de la fondamentale : celle de l'accord joué
+    : S.exo === 'rAccords' ? ACCORDS.filter((a) => r.types.includes(a.id)).map((a) => [a.id, natureAccord(a.id)])   // la nature seule : la fondamentale ne se reconnaît pas, elle s'écrirait pour rien   // une seule écriture de la fondamentale : celle de l'accord joué
       : GAMMES.filter((g) => r.types.includes(g.id)).map((g) => [g.id, gammeCourt(g.id)]);
   const b = (e, icone, label, cls = '') => `<button type="button" class="icone ${cls}" data-e="${e}" aria-label="${label}">${icone}</button>`;
   const apres = S.attend ? (it.jeu === 'harm' ? b('suite', ICONE.suite(28), 'Les notes l\'une après l\'autre') : '') + b('suivant', ICONE.suivant(28), 'Question suivante') : '';
@@ -1705,7 +1705,7 @@ function tendanceSVG(points, W = 96, H = 26, dates = false) {
 }
 function etiquette(exo, cle) {
   if (['noms', 'rIntervalles', 'intervalles', 'portee'].includes(exo)) return INTERVALLES[cle] ? INTERVALLES[cle].court : String(cle);
-  if (exo === 'accords' || exo === 'rAccords') return ACCORDS.some((a) => a.id === cle) ? chiffrage(0, cle) : String(cle);
+  if (exo === 'accords' || exo === 'rAccords') return ACCORDS.some((a) => a.id === cle) ? (exo === 'rAccords' ? natureAccord(cle) : chiffrage(0, cle)) : String(cle);
   return GAMMES.some((g) => g.id === cle) ? gammeCourt(cle) : String(cle);
 }
 // Lecture de notes : une barre par note, de la plus grave à la plus aiguë (clé de fa puis clé de sol). Une barre haute est
@@ -1856,7 +1856,7 @@ function reglagesHTML() {
         + `<button type="button" data-a="pas" data-k="rIntervalles.ecart" data-v="1" aria-label="Plus long"${ec < 2000 ? '' : ' disabled'}>+</button></div>`);
       h += rang('Sens', coches(e, [['montant', 'Montant'], ['descendant', 'Descendant']], (v) => !!r[v]));
     } else if (e === 'rAccords') {
-      h += rang('Accords', coches(`${e}.types`, ACCORDS.map((a) => [a.id, chiffrage(0, a.id)]), (v) => r.types.includes(v)));
+      h += rang('Accords', coches(`${e}.types`, ACCORDS.map((a) => [a.id, natureAccord(a.id)]), (v) => r.types.includes(v)));
       h += rang('Notes jouées', coches(e, [['plaque', 'Ensemble'], ['arpege', 'L\'une après l\'autre']], (v) => !!r[v]));
     } else {
       // jeu : la gamme montée ou descendue, ou sa couleur (l'accord de tonique puis une mélodie tirée à chaque écoute)

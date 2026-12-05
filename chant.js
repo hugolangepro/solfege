@@ -39,6 +39,9 @@ const RACINES_MIN = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A
 const SOLFEGE = { C: 'do', D: 'ré', E: 'mi', F: 'fa', G: 'sol', A: 'la', B: 'si' };
 export const racineParlee = (nom) => SOLFEGE[nom[0]] + (nom[1] === '♭' ? ' bémol' : nom[1] === '♯' ? ' dièse' : '');
 export const racineNom = (racine, id) => (ACCORDS.find((q) => q.id === id).mineur || id === '7' && racine === 6 ? RACINES_MIN : RACINES)[racine];
+// Nature de l'accord seule, sans fondamentale (reconnaissance d'accords) : le chiffrage sans la lettre ; l'accord majeur,
+// qui n'a pas de signe, s'écrit « maj ».
+export const natureAccord = (id) => ACCORDS.find((q) => q.id === id).signe || 'maj';
 export function chiffrage(racine, id, nom = racineNom(racine, id)) {
   return nom + ACCORDS.find((q) => q.id === id).signe;
 }

@@ -280,7 +280,8 @@ pour comparer. Seule la première réponse compte. Trouvée du premier coup, la 
 erreur, on reste sur la question (écoute note après note si c'était joué ensemble, flèche pour passer à la suite).
 
 - Intervalles : les deux notes l'une après l'autre ou ensemble, en montant ou en descendant ; temps entre les deux notes réglable (0,2 à 2 s, 0,6 s au départ).
-- Accords : les notes ensemble ou l'une après l'autre.
+- Accords : les notes ensemble ou l'une après l'autre. Les réponses ne portent que la nature de l'accord (–, ∆7, ø7…, « maj »
+  pour l'accord majeur, qui n'a pas de signe), sans fondamentale, dans l'exercice, ses réglages et Progrès (5 décembre).
 - Gammes : de la tonique à l'octave, en montant ou en descendant.
   Réglage « Jeu » (2 décembre) : « Gamme » comme ci-dessus, ou « Couleur » : l'accord de tonique est plaqué (majeur ou
   mineur selon la tierce de la gamme), puis une ligne de 9 à 12 notes, tirée au hasard à chaque écoute, se promène une
