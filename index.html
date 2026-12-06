@@ -116,7 +116,10 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
   position: fixed; inset: 0; z-index: 5; overflow-y: auto; background: var(--paper); display: flex; flex-direction: column; align-items: center;
   padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
-#sheet-bar span { font-size: 16px; font-style: italic; color: var(--soft); }
+/* La croix ferme là où la roue a ouvert : en haut à droite. Le titre est au milieu de la barre. */
+#sheet-bar { position: relative; justify-content: flex-end; }
+#sheet-bar span { position: absolute; left: 0; right: 0; text-align: center; pointer-events: none; font-size: 16px; font-style: italic; color: var(--soft); }
+#fermer { margin-left: 0; margin-right: -10px; }
 #reglages { width: 100%; max-width: 560px; display: flex; flex-direction: column; align-items: center; gap: 20px; padding-top: 6px; }
 .rang { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
 .rang > span { font-size: 15px; font-style: italic; color: var(--soft); }
@@ -211,8 +214,8 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
 <input type="file" id="import" accept=".wav,audio/wav,audio/x-wav" hidden>
 <div id="sheet" role="dialog" aria-modal="true" aria-label="Réglages" hidden>
   <div id="sheet-bar">
-    <button type="button" id="fermer" aria-label="Fermer les réglages">×</button>
     <span id="sheet-titre">Réglages</span>
+    <button type="button" id="fermer" aria-label="Fermer">×</button>
   </div>
   <div id="reglages"></div>
 </div>

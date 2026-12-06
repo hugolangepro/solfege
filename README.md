@@ -11,6 +11,7 @@ Adresse : https://hugolangepro.github.io/solfege/
 - L'accueil liste les exercices : Lecture (Notes, Intervalles), Chant (Intervalles, Portée, Accords, Gammes) et Reconnaissance (Intervalles, Accords, Gammes). Un exercice ne s'arrête pas :
   il tourne jusqu'à ce qu'on le quitte (×). « Réglages », en haut de l'exercice, le met en attente et ne montre que les
   réglages de cet exercice ; à la fermeture il reprend, ou repart avec les nouveaux réglages. On change d'exercice depuis l'accueil.
+  Réglages et Progrès (6 décembre) : la croix qui ferme est en haut à droite, là où la roue a ouvert ; le titre est au milieu.
   Commandes d'un exercice (3 décembre) : une seule rangée centrée, en bas, sous le pouce : les écoutes (notes ensemble, notes
   l'une après l'autre : icônes nues, des actions), puis le micro, dans un cercle (un état : ouvert ou coupé). La ligne d'état
   est juste au-dessus. En haut, × à gauche, réglages à droite et, au milieu, les écouteurs de Mains libres dans les exercices
