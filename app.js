@@ -1,12 +1,12 @@
 // Solfège : lecture de notes et chant, sans fin. Interface minimale.
 import { loadModel, Recognizer, Resampler, Suivi, SYLLABES } from './engine.js';
 import { Pitch } from './pitch.js';
-import { INTERVALLES, ACCORDS, GAMMES, gammeCourt, gammeDit, memesNotes, sensDe, chiffrage, racineNom, racineParlee, tirerIntervalle, tirerPortee, tirerAccord, tirerGamme, couleurGamme, couleurGamme2, natureAccord, gammesPour, tirerAccordGammes, sansDoublon, midiOf, Hold } from './chant.js';
+import { INTERVALLES, ACCORDS, GAMMES, gammeCourt, gammeDit, memesNotes, sensDe, chiffrage, racineNom, racineParlee, tirerIntervalle, tirerPortee, tirerAccord, tirerGamme, couleurGamme, natureAccord, gammesPour, tirerAccordGammes, sansDoublon, midiOf, Hold } from './chant.js';
 import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, RIEN, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-12-07.1';
+const VERSION = '2026-12-07.2';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -61,6 +61,7 @@ try {
   for (const a of ACCORDS) if (!vus.includes(a.id) && !a.jazz) for (const k of ['accords', 'rAccords']) if (!prefs[k].types.includes(a.id)) prefs[k].types.push(a.id);
   delete prefs.accords.notation;
   if (['notes', 'noms', 'intervalles', 'portee', 'accords', 'gammes', 'rIntervalles', 'rAccords', 'rGammes', 'rHarmonie'].includes(lu.exo)) prefs.exo = lu.exo;
+  if (prefs.rGammes.jeu === 'couleur2') prefs.rGammes.jeu = 'couleur';      // une seule couleur depuis le 7 décembre (l'ancienne « Couleur 2 »)
 } catch (e) { /* préférences absentes */ }
 const savePrefs = () => { try { localStorage.setItem('solfege.prefs', JSON.stringify(prefs)); } catch (e) { /* stockage indisponible */ } };
 const tenue = () => +params.get('tenue') || prefs.tenue;
@@ -1205,7 +1206,7 @@ function suivantReco() {
     it = { ...q, notes: q.tons, jeu: un([r.plaque !== false && 'harm', r.arpege && 'mel'].filter(Boolean)), quoi: [q.id, q.racine] };
   } else {
     const q = tirerGamme(r, Math.random, s.it);
-    it = { ...q, jeu: COULEURS.includes(r.jeu) ? r.jeu : 'mel', quoi: [q.id, q.racine, q.sens] };
+    it = { ...q, jeu: r.jeu === 'couleur' ? 'couleur' : 'mel', quoi: [q.id, q.racine, q.sens] };
   }
   it.quoi.push(it.jeu);
   s.it = it; s.etat = 'attend'; s.premier = null; s.faux = new Set(); s.trouves = new Set(); s.bon = null; s.ecoutes = 0; s.attend = false; s.erreurs = 0;
@@ -1220,12 +1221,10 @@ async function sonPret() {
   try { await ouvrirSon(false); s.banc = await chargerPiano(AU.ctx); } catch (e) { return false; }
   return S === s;
 }
-// Couleur d'une gamme : l'accord de tonique, puis une mélodie tirée à chaque écoute. « couleur » : une ligne posée, les notes
-// propres à la gamme tenues plus longtemps (couleurGamme) ; « couleur2 » : trois gestes en croches, phrasés (couleurGamme2).
-const COULEURS = ['couleur', 'couleur2'];
-async function jouerCouleur(id, racine, jeu) {
+// Couleur d'une gamme : l'accord de tonique, puis trois gestes phrasés tirés à chaque écoute (couleurGamme).
+async function jouerCouleur(id, racine) {
   if (!(await sonPret())) return;
-  const c = (jeu === 'couleur2' ? couleurGamme2 : couleurGamme)(id, racine);
+  const c = couleurGamme(id, racine);
   couper(AU.ctx);
   for (const q of c.sons) jouer(AU.ctx, S.banc, q.m, q.d, q.g, q.t);
   if (S.mains) bloquerQuestion(S, c.fin * 1000, c.dernier * 1000);
@@ -1242,7 +1241,7 @@ async function jouerNotes(notes, jeu) {
   if (S.mains) bloquerQuestion(S, total, mel ? (n - 1) * pas * 1000 : 0);
   return total;
 }
-const jouerReco = (jeu) => (COULEURS.includes(jeu || S.it.jeu) ? jouerCouleur(S.it.id, S.it.racine, jeu || S.it.jeu) : jouerNotes(S.it.notes, jeu || S.it.jeu));
+const jouerReco = (jeu) => ((jeu || S.it.jeu) === 'couleur' ? jouerCouleur(S.it.id, S.it.racine) : jouerNotes(S.it.notes, jeu || S.it.jeu));
 // Une réponse barrée, jouée sur la même fondamentale, dans le même sens et de la même façon que la question.
 function ecouterReponse(val) {
   const it = S.it;
@@ -1250,7 +1249,7 @@ function ecouterReponse(val) {
   if (S.exo === 'rHarmonie') { jouerAccordGamme(val); return; }
   if (S.exo === 'rIntervalles') notes = [it.ref, it.ref + it.sens * +val];
   else if (S.exo === 'rAccords') notes = ACCORDS.find((a) => a.id === val).tons.map((t) => 48 + it.racine + t);
-  else if (COULEURS.includes(it.jeu)) { jouerCouleur(val, it.racine, it.jeu); return; }
+  else if (it.jeu === 'couleur') { jouerCouleur(val, it.racine); return; }
   else { const h = [...GAMMES.find((g) => g.id === val).tons, 12].map((t) => 48 + it.racine + t); notes = it.sens > 0 ? h : h.reverse(); }
   jouerNotes(notes, it.jeu);
 }
@@ -1618,7 +1617,7 @@ function entendre(s, u) {
 // temps de finir, puis le même délai pour répondre.
 function relancer(s) {
   clearTimeout(s.relance);
-  s.relance = setTimeout(() => { if (S === s && !s.over && !s.pause && s.etat !== 'ok') { s.ecoutes += 1; jouerReco(); } }, 8000 + (s.it && COULEURS.includes(s.it.jeu) ? 8500 : 0));
+  s.relance = setTimeout(() => { if (S === s && !s.over && !s.pause && s.etat !== 'ok') { s.ecoutes += 1; jouerReco(); } }, 8000 + (s.it && s.it.jeu === 'couleur' ? 8500 : 0));
 }
 const reponseDite = (s) => (s.exo === 'rIntervalles' ? INTERVALLES[s.it.st].nom : s.exo === 'rAccords' ? ACCORDS.find((a) => a.id === s.it.id).parle : GAMMES.find((g) => g.id === s.it.id).nom);
 function texteChant(exo, it) {
@@ -2001,8 +2000,8 @@ function reglagesHTML() {
       h += rang('Notes jouées', coches(e, [['plaque', 'Ensemble'], ['arpege', 'L\'une après l\'autre']], (v) => !!r[v]));
     } else {
       // jeu : la gamme montée ou descendue, ou sa couleur (l'accord de tonique puis une mélodie tirée à chaque écoute)
-      if (e === 'rGammes') h += gammes(e) + rang('Jeu', radios('rGammes.jeu', [['gamme', 'Gamme'], ['couleur', 'Couleur 1'], ['couleur2', 'Couleur 2']], COULEURS.includes(r.jeu) ? r.jeu : 'gamme'))
-        + (COULEURS.includes(r.jeu) ? '' : rang('Sens', coches(e, [['montant', 'Montant'], ['descendant', 'Descendant']], (v) => !!r[v])));
+      if (e === 'rGammes') h += gammes(e) + rang('Jeu', radios('rGammes.jeu', [['gamme', 'Gamme'], ['couleur', 'Couleur']], r.jeu === 'couleur' ? 'couleur' : 'gamme'))
+        + (r.jeu === 'couleur' ? '' : rang('Sens', coches(e, [['montant', 'Montant'], ['descendant', 'Descendant']], (v) => !!r[v])));
       else h += gammes(e) + rang('Sens', coches(e, [['montant', 'Montant'], ['descendant', 'Descendant']], (v) => !!r[v]));
     }
   } else {

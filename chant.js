@@ -187,45 +187,14 @@ export function tirerGamme(r, rnd = Math.random, prev = null) {
   }
 }
 
-// « Couleur » d'une gamme ou d'un mode : l'accord de tonique plaqué (majeur ou mineur selon la tierce de la gamme, diminué
-// pour le locrien), puis une courte mélodie au-dessus, différente à chaque écoute. La mélodie marche surtout par degrés
-// conjoints, part d'une note de l'accord, passe par toutes les notes de la gamme et finit sur la tonique, que l'accord
-// rejoint. Les notes qui font la couleur — celles qui distinguent la gamme du majeur ou du mineur naturel de même tierce
-// (sixte majeure du dorien, seconde mineure du phrygien, quarte augmentée du lydien…), et pour le majeur et le mineur
-// eux-mêmes celles qui les séparent de leurs voisins — durent deux fois plus longtemps.
-// Rend les sons à jouer : [{ m: note MIDI, t: départ (s), d: durée (s), g: force }], et `fin` (s).
+// Notes propres à une gamme : celles qui la distinguent du majeur ou du mineur naturel de même tierce (sixte majeure du
+// dorien, seconde mineure du phrygien, quarte augmentée du lydien…) ; pour le majeur et le mineur eux-mêmes, celles qui les
+// séparent de leurs voisins.
 const REPERE = { 4: [0, 2, 4, 5, 7, 9, 11], 3: [0, 2, 3, 5, 7, 8, 10] };
 const PROPRES = { majeure: [5, 11], ionien: [5, 11], mineure: [2, 8], eolien: [2, 8] };
-export function couleurGamme(id, racine, rnd = Math.random) {
-  const tons = GAMMES.find((g) => g.id === id).tons, n = tons.length, tierce = tons.includes(4) ? 4 : 3, quinte = tons.includes(7) ? 7 : 6;
-  const propres = PROPRES[id] || tons.filter((x) => !REPERE[tierce].includes(x));
-  const ech = [...tons, 12], base = 48 + racine;                              // l'accord dans l'octave du do grave, la mélodie une octave plus haut
-  const departs = [tierce, quinte, 12].map((x) => ech.indexOf(x)).filter((i) => i >= 0);
-  let pas = null;
-  for (let essai = 0; essai < 400 && !pas; essai++) {
-    const L = Math.max(9, n + 3) + Math.floor(rnd() * 3), l = [pick(departs, rnd)];
-    while (l.length < L) {
-      const saut = (rnd() < 0.78 ? 1 : 2) * (rnd() < 0.5 ? 1 : -1), j = l[l.length - 1] + saut;
-      if (j < 0 || j > n || (l.length > 1 && j === l[l.length - 2] && rnd() < 0.7)) continue;   // pas trop d'allers-retours sur deux notes
-      l.push(j);
-    }
-    const fin = l[L - 1], vues = new Set(l.map((i) => ech[i] % 12));
-    if ((fin === 0 || fin === n) && vues.size === n) pas = l;
-  }
-  if (!pas) pas = [...ech.keys(), ...[...ech.keys()].reverse().slice(1)];           // secours : la gamme montée puis descendue
-  const sons = [], accord = [0, tierce, quinte];
-  for (const x of accord) sons.push({ m: base + x, t: 0, d: 2.6, g: 0.5 });
-  let t = 0.55;
-  pas.forEach((i, k) => {
-    const dernier = k === pas.length - 1, long = dernier ? 1.6 : propres.includes(ech[i] % 12) ? 0.72 : 0.36;
-    sons.push({ m: base + 12 + ech[i], t, d: long + 0.5, g: 0.85 });
-    if (dernier) for (const x of accord) sons.push({ m: base + x, t, d: 2.2, g: 0.42 });
-    t += long;
-  });
-  return { sons, fin: t + 0.6, dernier: t - 1.6 };
-}
 
-// Couleur 2 : la gamme entendue comme une phrase de piano, pas comme une suite de notes posées. L'accord de tonique est
+// « Couleur » d'une gamme ou d'un mode : la gamme entendue comme une phrase de piano, pas comme une suite de notes posées.
+// L'accord de tonique (majeur ou mineur selon la tierce de la gamme, diminué pour le locrien) est
 // replaqué doucement sous chaque geste (les échantillons du piano durent 2,6 s : le replaquer est la seule façon de le
 // faire durer). Au-dessus, trois gestes en croches régulières (0,22 s), séparés par une respiration : la gamme montée ou
 // descendue, une arche, des tierces brisées, une marche par groupes de trois ou quatre, une broderie, un arpège rempli.
@@ -233,7 +202,7 @@ export function couleurGamme(id, racine, rnd = Math.random) {
 // passe par toutes les notes de la gamme, deux fois au moins par celles qui font sa couleur, déborde un peu de l'octave
 // (deux notes dessous, deux dessus) et finit par degrés conjoints sur la tonique. Les notes sur le temps et les notes hautes
 // sont un peu plus fortes, les attaques décalées de quelques millisecondes : assez pour ne pas sonner à la machine.
-export function couleurGamme2(id, racine, rnd = Math.random) {
+export function couleurGamme(id, racine, rnd = Math.random) {
   const tons = GAMMES.find((g) => g.id === id).tons, n = tons.length, tierce = tons.includes(4) ? 4 : 3, quinte = tons.includes(7) ? 7 : 6;
   const propres = PROPRES[id] || tons.filter((x) => !REPERE[tierce].includes(x));
   const st = (k) => tons[((k % n) + n) % n] + 12 * Math.floor(k / n);        // degré (il peut sortir de l'octave) → demi-tons

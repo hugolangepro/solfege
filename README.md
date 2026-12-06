@@ -308,22 +308,19 @@ erreur, on reste sur la question (écoute note après note si c'était joué ens
 - Accords : les notes ensemble ou l'une après l'autre. Les réponses ne portent que la nature de l'accord (–, ∆7, ø7…, « maj »
   pour l'accord majeur, qui n'a pas de signe), sans fondamentale, dans l'exercice, ses réglages et Progrès (5 décembre).
 - Gammes : de la tonique à l'octave, en montant ou en descendant.
-  Réglage « Jeu » (2 décembre) : « Gamme » comme ci-dessus, ou « Couleur » : l'accord de tonique est plaqué (majeur ou
-  mineur selon la tierce de la gamme), puis une ligne de 9 à 12 notes, tirée au hasard à chaque écoute, se promène une
-  octave au-dessus pendant que l'accord résonne : départ sur une note de l'accord, surtout par degrés conjoints, toutes
-  les notes de la gamme au moins une fois, les notes propres à la gamme (celles qui la séparent de la majeure ou de la
-  mineure naturelle : 6 du dorien, 2m du phrygien, 4 augmentée du lydien, 7m du mixolydien…) tenues deux fois plus
-  longtemps, fin sur la tonique avec l'accord replaqué. 6 à 7,5 s par question. Une réponse barrée fait entendre sa
-  couleur sur la même tonique (`couleurGamme` dans `chant.js`).
-  « Couleur 2 » (3 décembre, la première reste sous le nom « Couleur 1 ») : la même idée, phrasée. L'accord de tonique est
-  replaqué doucement sous chaque geste (les échantillons du piano durent 2,6 s : c'est la seule façon de le faire durer).
-  Au-dessus, trois gestes en croches régulières (0,22 s par note au lieu de 0,36), séparés par une respiration : gamme
-  montée ou descendue, arche, tierces brisées, marche par groupes de trois ou quatre, broderie, arpège rempli. Aucune
-  note n'est allongée pour sa couleur ; seule la dernière note d'un geste dure. La ligne déborde de l'octave (deux notes
-  dessous, deux dessus), passe par toutes les notes de la gamme, deux fois au moins par ses notes propres, et finit par
-  degrés conjoints sur la tonique. Notes sur le temps et notes hautes un peu plus fortes, attaques décalées de quelques
-  millisecondes. 16 à 23 notes, 7 à 8,5 s (`couleurGamme2`). En mains libres, une couleur n'est rejouée que 8 s après sa
-  fin (avant, 8 s après son début : la relance pouvait tomber juste après la dernière note).
+  Réglage « Jeu » : « Gamme » comme ci-dessus, ou « Couleur » (`couleurGamme` dans `chant.js`). L'accord de tonique est
+  plaqué (majeur ou mineur selon la tierce de la gamme), puis replaqué doucement sous chaque geste (les échantillons du piano
+  durent 2,6 s : c'est la seule façon de le faire durer). Au-dessus, trois gestes en croches régulières (0,22 s par note),
+  séparés par une respiration : gamme montée ou descendue, arche, tierces brisées, marche par groupes de trois ou quatre,
+  broderie, arpège rempli. Aucune note n'est allongée pour sa couleur ; seule la dernière note d'un geste dure. La ligne
+  déborde de l'octave (deux notes dessous, deux dessus), passe par toutes les notes de la gamme, deux fois au moins par ses
+  notes propres (6 du dorien, 2m du phrygien, 4 augmentée du lydien, 7m du mixolydien…), et finit par degrés conjoints sur
+  la tonique. Notes sur le temps et notes hautes un peu plus fortes, attaques décalées de quelques millisecondes. 16 à 23
+  notes, 7 à 8,5 s. Une réponse barrée fait entendre sa couleur sur la même tonique. En mains libres, une couleur n'est
+  rejouée que 8 s après sa fin.
+  Historique : une première couleur (2 décembre : une ligne de 9 à 12 notes posées, notes propres tenues deux fois plus
+  longtemps) a coexisté avec celle-ci sous les noms « Couleur 1 » et « Couleur 2 » du 3 au 7 décembre ; Hugo l'a trouvée
+  robotique et a demandé de ne garder que la seconde.
 
 ## Harmonie : gammes d'un accord (6 décembre)
 
