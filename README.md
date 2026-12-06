@@ -300,6 +300,44 @@ erreur, on reste sur la question (écoute note après note si c'était joué ens
   millisecondes. 16 à 23 notes, 7 à 8,5 s (`couleurGamme2`). En mains libres, une couleur n'est rejouée que 8 s après sa
   fin (avant, 8 s après son début : la relance pouvait tomber juste après la dernière note).
 
+## Harmonie : gammes d'un accord (6 décembre)
+
+Un accord s'affiche (C7♯11) et sonne ; on touche toutes les gammes, parmi celles cochées, qu'on peut jouer dessus. Un point par
+gamme à trouver, plein une fois trouvée. Une gamme fausse est barrée ; la question compte juste si aucune fausse n'a été touchée.
+Une réponse déjà marquée, ou n'importe laquelle une fois la question finie, fait entendre l'accord puis sa gamme. Au toucher
+seulement (pas de mains libres). Code : `gammesPour`, `tirerAccordGammes` dans `chant.js` ; `repondreGammes` dans `app.js`.
+
+Règle (`gammesPour`) : la gamme, sur la même fondamentale, contient toutes les notes de l'accord, et ne le contredit pas : pas de
+tierce majeure sur un accord mineur, pas de quinte juste quand l'accord altère sa quinte. La seconde condition écarte ce que la
+première laisserait passer à tort (la diminuée demi-ton – ton sur C–7). Résultat, conforme aux tables des manuels :
+
+| Accord | Gammes |
+|---|---|
+| ∆7 | majeure, lydien |
+| ∆7♯11 | lydien |
+| ∆7♯5 | lydien ♯5 |
+| –7 | mineure, dorien, phrygien, penta mineure, dorien ♭2, blues |
+| –9 | mineure, dorien |
+| –6 | dorien, mineure mélodique, dorien ♭2 |
+| –∆7 | mineure harmonique, mineure mélodique |
+| ø7 | locrien, locrien ♮2 |
+| °7 | diminuée ton – demi-ton |
+| 7 | mixolydien, lydien ♭7, mixolydien ♭13, mixolydien ♭9 ♭13, diminuée demi-ton – ton |
+| 9 | mixolydien, lydien ♭7, mixolydien ♭13 |
+| 7♯11 | lydien ♭7, diminuée demi-ton – ton |
+| 7♭9 | mixolydien ♭9 ♭13, diminuée demi-ton – ton |
+| 7♯9 | diminuée demi-ton – ton |
+| 7♭13 | mixolydien ♭13, mixolydien ♭9 ♭13 |
+| 7♯5 | altérée, par tons |
+| 7alt (♯9, ♭13, sans quinte) | altérée |
+
+Ajoutés le même jour aux deux listes communes (`jazz: true` : proposés dans les réglages de tous les exercices sur une ligne à
+part, pas cochés d'office, absents des séries de mots et des mains libres faute de voix enregistrée) : douze accords (–6, –9, 9,
+7sus4, 7♭9, 7♯9, 7♯11, 7♭13, 7♯5, 7alt, ∆7♯11, ∆7♯5) et douze gammes (les sept modes de la mineure mélodique, le mixolydien
+♭9 ♭13, par tons, les deux diminuées, blues). Non retenus : gammes bebop (une gamme connue plus une note de passage),
+mineure harmonique majeure, 13, 6/9. Limite de la règle : elle ne dit pas quelle gamme est la plus usuelle, ni les notes à
+éviter (la quarte de la gamme majeure sur ∆7) ; et la pratique s'en écarte (blues sur un accord 7, altérée sur un 7 simple).
+
 ## Bruits
 
 Sans filtre, le modèle des syllabes se déclenche sur presque tout son bref : il n'a appris que la voix. Le filtre a appris à

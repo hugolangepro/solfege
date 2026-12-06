@@ -49,6 +49,11 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
 #choix button { min-height: 46px; font-size: 17px; }
 #choix button.faux { color: #B3261E; text-decoration: line-through; }
 #choix button.bon { color: #2E7A3C; }
+/* Gammes d'un accord : le chiffrage à lire, et un point par gamme à trouver */
+#accord { font-size: 52px; line-height: 1.1; min-height: 64px; padding: 0 12px; color: var(--ink); }
+#reste { display: flex; gap: 8px; justify-content: center; min-height: 10px; margin-top: 6px; }
+#reste i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--ink); box-sizing: border-box; }
+#reste i.plein { background: var(--ink); }
 .icone { width: 44px; height: 44px; display: inline-grid; place-items: center; color: var(--soft); }
 .icone.grand { width: 96px; height: 96px; color: var(--ink); }
 /* Accueil : deux outils sous la liste. Mains libres est un état de l'accueil (les exercices qui demandent l'écran se
@@ -160,6 +165,8 @@ h1 { margin: 0; font-size: 44px; line-height: 1; font-weight: 400; font-style: i
     <div class="exos" data-f="chant"><button type="button" data-exo="intervalles">Intervalles</button><button type="button" data-exo="portee">Portée</button><button type="button" data-exo="accords">Accords</button><button type="button" data-exo="gammes">Gammes</button></div>
     <p class="rubrique" data-f="reconnaissance">Reconnaissance</p>
     <div class="exos" data-f="reconnaissance"><button type="button" data-exo="rIntervalles">Intervalles</button><button type="button" data-exo="rAccords">Accords</button><button type="button" data-exo="rGammes">Gammes</button></div>
+    <p class="rubrique">Harmonie</p>
+    <div class="exos"><button type="button" data-exo="rHarmonie">Gammes d'un accord</button></div>
   </nav>
   <div id="outils">
     <button type="button" id="mainslibres" class="icone" aria-label="Mains libres" aria-pressed="false"></button>

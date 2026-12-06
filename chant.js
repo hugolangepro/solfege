@@ -32,7 +32,22 @@ export const ACCORDS = [
   { id: '6', tons: [0, 4, 7, 9], signe: '6', dit: '6', parle: 'six' },
   // semi-diminué = mineur 7 bémol 5 ; diminué = septième diminuée, la ♭♭7 sonnant comme une 6 (d'où « mineur 6 bémol 5 »)
   { id: 'm7b5', tons: [0, 3, 6, 10], signe: 'ø7', nom: 'semi-diminué', dit: 'semi-diminué', parle: 'semi-diminué', mineur: true },
-  { id: 'dim7', tons: [0, 3, 6, 9], signe: '°7', nom: 'diminué', dit: 'diminué', parle: 'diminué', mineur: true }];
+  { id: 'dim7', tons: [0, 3, 6, 9], signe: '°7', nom: 'diminué', dit: 'diminué', parle: 'diminué', mineur: true },
+  // Accords du jazz (6 décembre) : extensions et altérations, écrites au-dessus de l'octave (♭9 = 13, 9 = 14, ♯9 = 15,
+  // ♯11 = 18, ♭13 = 20). jazz = proposé dans les réglages, pas coché d'office, sans voix enregistrée (pas en mains libres).
+  // 7alt : sans quinte juste, avec ♯9 et ♭13 — les altérations que seule la gamme altérée contient toutes.
+  { id: 'm6', tons: [0, 3, 7, 9], signe: '–6', dit: 'mineur 6', parle: 'mineur six', mineur: true, jazz: true },
+  { id: 'm9', tons: [0, 3, 7, 10, 14], signe: '–9', dit: 'mineur 9', parle: 'mineur neuf', mineur: true, jazz: true },
+  { id: '9', tons: [0, 4, 7, 10, 14], signe: '9', dit: '9', parle: 'neuf', jazz: true },
+  { id: '7sus4', tons: [0, 5, 7, 10], signe: '7sus4', dit: '7 sus 4', parle: 'sept sus quatre', jazz: true },
+  { id: '7b9', tons: [0, 4, 7, 10, 13], signe: '7♭9', dit: '7 bémol 9', parle: 'sept bémol neuf', jazz: true },
+  { id: '7s9', tons: [0, 4, 7, 10, 15], signe: '7♯9', dit: '7 dièse 9', parle: 'sept dièse neuf', jazz: true },
+  { id: '7s11', tons: [0, 4, 7, 10, 18], signe: '7♯11', dit: '7 dièse 11', parle: 'sept dièse onze', jazz: true },
+  { id: '7b13', tons: [0, 4, 7, 10, 20], signe: '7♭13', dit: '7 bémol 13', parle: 'sept bémol treize', jazz: true },
+  { id: '7s5', tons: [0, 4, 8, 10], signe: '7♯5', dit: '7 dièse 5', parle: 'sept dièse cinq', jazz: true },
+  { id: '7alt', tons: [0, 4, 10, 15, 20], signe: '7alt', dit: '7 altéré', parle: 'sept altéré', jazz: true },
+  { id: 'maj7s11', tons: [0, 4, 7, 11, 18], signe: '∆7♯11', dit: 'maj 7 dièse 11', parle: 'majeur sept dièse onze', jazz: true },
+  { id: 'maj7s5', tons: [0, 4, 8, 11], signe: '∆7♯5', dit: 'maj 7 dièse 5', parle: 'majeur sept dièse cinq', jazz: true }];
 const RACINES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
 const RACINES_MIN = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 // Fondamentale prononcée : do, ré bémol, fa dièse…
@@ -63,7 +78,40 @@ export const GAMMES = [
   { id: 'lydien', nom: 'lydien', tons: [0, 2, 4, 6, 7, 9, 11], mode: true },
   { id: 'mixolydien', nom: 'mixolydien', tons: [0, 2, 4, 5, 7, 9, 10], mode: true },
   { id: 'eolien', nom: 'éolien', tons: [0, 2, 3, 5, 7, 8, 10], mode: true },
-  { id: 'locrien', nom: 'locrien', tons: [0, 1, 3, 5, 6, 8, 10], mode: true }];
+  { id: 'locrien', nom: 'locrien', tons: [0, 1, 3, 5, 6, 8, 10], mode: true },
+  // Gammes du jazz (6 décembre). Les sept modes de la mineure mélodique (ascendante), nommés comme le mode majeur dont ils
+  // diffèrent d'une note : c'est l'« extension » ajoutée à un mode connu pour qu'il contienne l'accord (lydien ♭7 pour 7♯11,
+  // locrien ♮2 pour un ø7 avec neuvième, mixolydien ♭13 pour 7♭13, altérée pour 7alt). Puis le cinquième mode de la mineure
+  // harmonique (mixolydien ♭9 ♭13, dit phrygien dominant), les gammes symétriques (par tons, diminuées) et la gamme blues.
+  { id: 'melodique', nom: 'mineure mélodique', court: 'min mél', tons: [0, 2, 3, 5, 7, 9, 11], jazz: true },
+  { id: 'dorienB2', nom: 'dorien ♭2', tons: [0, 1, 3, 5, 7, 9, 10], jazz: true },
+  { id: 'lydienS5', nom: 'lydien augmenté', court: 'lydien ♯5', tons: [0, 2, 4, 6, 8, 9, 11], jazz: true },
+  { id: 'lydienB7', nom: 'lydien dominant', court: 'lydien ♭7', tons: [0, 2, 4, 6, 7, 9, 10], jazz: true },
+  { id: 'mixoB13', nom: 'mixolydien ♭13', court: 'mixo ♭13', tons: [0, 2, 4, 5, 7, 8, 10], jazz: true },
+  { id: 'locrien2', nom: 'locrien ♮2', tons: [0, 2, 3, 5, 6, 8, 10], jazz: true },
+  { id: 'alteree', nom: 'altérée', tons: [0, 1, 3, 4, 6, 8, 10], jazz: true },
+  { id: 'mixoB9B13', nom: 'mixolydien ♭9 ♭13 (phrygien dominant)', court: 'mixo ♭9 ♭13', tons: [0, 1, 4, 5, 7, 8, 10], jazz: true },
+  { id: 'parTons', nom: 'par tons', tons: [0, 2, 4, 6, 8, 10], jazz: true },
+  { id: 'dimDT', nom: 'diminuée demi-ton – ton', court: 'dim ½–1', tons: [0, 1, 3, 4, 6, 7, 9, 10], jazz: true },
+  { id: 'dimTD', nom: 'diminuée ton – demi-ton', court: 'dim 1–½', tons: [0, 2, 3, 5, 6, 8, 9, 11], jazz: true },
+  { id: 'blues', nom: 'blues', tons: [0, 3, 5, 6, 7, 10], jazz: true }];
+// Gammes d'un accord : celles qui contiennent toutes ses notes, sur la même fondamentale. Plus l'accord est riche, moins il
+// en reste : C7 en admet plusieurs, C7♯11 presque une seule. Deux gammes de mêmes notes (majeure et ionien) n'en font qu'une.
+export const sansDoublon = (ids) => { const vues = new Set(); return GAMMES.filter((g) => ids.includes(g.id)).filter((g) => { const k = g.tons.join(); if (vues.has(k)) return false; vues.add(k); return true; }).map((g) => g.id); };
+export function gammesPour(accord, parmi = GAMMES.map((g) => g.id)) {
+  const notes = ACCORDS.find((a) => a.id === accord).tons.map((t) => t % 12);
+  // La gamme ne contredit pas l'accord : pas de tierce majeure sur un accord mineur, pas de quinte juste quand l'accord
+  // l'altère (♭5 ou ♯5 sans quinte juste). Sans cela les gammes de huit notes passeraient presque partout (la diminuée
+  // demi-ton – ton contient les notes de C–7, avec un mi bécarre).
+  const a = (x) => notes.includes(x), interdites = [...(a(3) && !a(4) ? [4] : []), ...((a(6) || a(8)) && !a(7) ? [7] : [])];
+  return sansDoublon(parmi).filter((id) => { const t = GAMMES.find((g) => g.id === id).tons; return notes.every((x) => t.includes(x)) && !interdites.some((x) => t.includes(x)); });
+}
+// Un accord à lire, et les gammes à trouver parmi celles cochées. Un accord qu'aucune gamme cochée ne contient n'est pas tiré.
+export function tirerAccordGammes(r, rnd = Math.random, prev = null) {
+  const gammes = sansDoublon(r.gammes || []), types = (r.types || []).filter((id) => ACCORDS.some((a) => a.id === id) && gammesPour(id, gammes).length);
+  const q = tirerAccord({ types: types.length ? types : ACCORDS.filter((a) => gammesPour(a.id).length).map((a) => a.id) }, rnd, prev);
+  return { ...q, bons: gammesPour(q.id, types.length ? gammes : undefined) };
+}
 export const memesNotes = (a, b) => { const g = (id) => (GAMMES.find((q) => q.id === id) || { tons: [id] }).tons.join(); return g(a) === g(b); };
 
 const pick = (a, rnd) => a[Math.floor(rnd() * a.length)];

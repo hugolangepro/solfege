@@ -1,12 +1,12 @@
 // Solfège : lecture de notes et chant, sans fin. Interface minimale.
 import { loadModel, Recognizer, Resampler, Suivi, SYLLABES } from './engine.js';
 import { Pitch } from './pitch.js';
-import { INTERVALLES, ACCORDS, GAMMES, gammeCourt, gammeDit, memesNotes, sensDe, chiffrage, racineNom, racineParlee, tirerIntervalle, tirerPortee, tirerAccord, tirerGamme, couleurGamme, couleurGamme2, natureAccord, midiOf, Hold } from './chant.js';
+import { INTERVALLES, ACCORDS, GAMMES, gammeCourt, gammeDit, memesNotes, sensDe, chiffrage, racineNom, racineParlee, tirerIntervalle, tirerPortee, tirerAccord, tirerGamme, couleurGamme, couleurGamme2, natureAccord, gammesPour, tirerAccordGammes, sansDoublon, midiOf, Hold } from './chant.js';
 import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, RIEN, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-12-05.1';
+const VERSION = '2026-12-06.1';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
@@ -35,17 +35,20 @@ const prefs = {
   notes: { clef: 'sol', input: 'voix', sol: [-2, 10], fa: [-2, 10] },
   intervalles: { iv: TOUS.slice(), montant: true, descendant: true, depart: true },
   portee: { iv: TOUS.slice(), montant: true, descendant: true },
-  accords: { types: ACCORDS.map((a) => a.id) },
+  accords: { types: ACCORDS.filter((a) => !a.jazz).map((a) => a.id) },
   noms: { clef: 'sol', iv: TOUS.slice(), reponse: 'voix', alterations: false },
   gammes: { types: ['majeure', 'mineure', 'harmonique', 'pentaMaj', 'pentaMin'], montant: true, descendant: false },
   rIntervalles: { iv: TOUS.slice(), melodique: true, harmonique: false, montant: true, descendant: true, ecart: 600 },
-  rAccords: { types: ACCORDS.map((a) => a.id), plaque: true, arpege: false },
+  rAccords: { types: ACCORDS.filter((a) => !a.jazz).map((a) => a.id), plaque: true, arpege: false },
   rGammes: { types: ['majeure', 'mineure', 'harmonique', 'pentaMaj', 'pentaMin'], montant: true, descendant: false, jeu: 'gamme' },
+  // Gammes d'un accord : les accords à lire (surtout à quatre sons et plus : une triade admet trop de gammes) et les gammes proposées
+  rHarmonie: { types: ['m7', 'maj7', '7', 'mMaj7', 'm7b5', 'dim7', 'm6', 'm9', '9', '7b9', '7s9', '7s11', '7b13', '7s5', '7alt', 'maj7s11', 'maj7s5'],
+    gammes: ['majeure', 'mineure', 'harmonique', 'dorien', 'phrygien', 'lydien', 'mixolydien', 'locrien', 'melodique', 'lydienS5', 'lydienB7', 'mixoB13', 'locrien2', 'alteree', 'mixoB9B13', 'parTons', 'dimDT', 'dimTD'] },
 };
 try {
   const lu = JSON.parse(localStorage.getItem('solfege.prefs') || '{}') || {};
   if (typeof lu.clef === 'string') { prefs.notes.clef = lu.clef; if (lu.input) prefs.notes.input = lu.input; }   // préférences d'avant les réglages par exercice
-  for (const k of ['notes', 'intervalles', 'portee', 'accords', 'noms', 'gammes', 'rIntervalles', 'rAccords', 'rGammes']) if (lu[k] && typeof lu[k] === 'object') Object.assign(prefs[k], lu[k]);
+  for (const k of ['notes', 'intervalles', 'portee', 'accords', 'noms', 'gammes', 'rIntervalles', 'rAccords', 'rGammes', 'rHarmonie']) if (lu[k] && typeof lu[k] === 'object') Object.assign(prefs[k], lu[k]);
   if (typeof lu.tenue === 'number') prefs.tenue = lu.tenue;
   if (TOLS.includes(lu.tol)) prefs.tol = lu.tol;         // avant le 1er décembre : ±50 pour tous ; ±35 depuis, au choix
   if (typeof lu.courbe === 'boolean') prefs.courbe = lu.courbe;
@@ -55,9 +58,9 @@ try {
   delete prefs.notes.garderSon;
   // un accord ajouté à la liste depuis la dernière visite est coché une fois dans les exercices d'accords ; ensuite, le choix est libre
   const vus = Array.isArray(lu.accordsVus) ? lu.accordsVus : ['maj', 'min', 'aug', 'dim', 'sus4', 'm7', 'maj7', '7', 'mMaj7', '6'];
-  for (const a of ACCORDS) if (!vus.includes(a.id)) for (const k of ['accords', 'rAccords']) if (!prefs[k].types.includes(a.id)) prefs[k].types.push(a.id);
+  for (const a of ACCORDS) if (!vus.includes(a.id) && !a.jazz) for (const k of ['accords', 'rAccords']) if (!prefs[k].types.includes(a.id)) prefs[k].types.push(a.id);
   delete prefs.accords.notation;
-  if (['notes', 'noms', 'intervalles', 'portee', 'accords', 'gammes', 'rIntervalles', 'rAccords', 'rGammes'].includes(lu.exo)) prefs.exo = lu.exo;
+  if (['notes', 'noms', 'intervalles', 'portee', 'accords', 'gammes', 'rIntervalles', 'rAccords', 'rGammes', 'rHarmonie'].includes(lu.exo)) prefs.exo = lu.exo;
 } catch (e) { /* préférences absentes */ }
 const savePrefs = () => { try { localStorage.setItem('solfege.prefs', JSON.stringify(prefs)); } catch (e) { /* stockage indisponible */ } };
 const tenue = () => +params.get('tenue') || prefs.tenue;
@@ -716,10 +719,17 @@ async function shareAudio() {
 // Trois temps, sans chronomètre. Écoute : la note de départ sonne au piano (toucher l'exercice la rejoue). Vise : tu cherches
 // la note, la courbe bleue montre ta voix autour d'elle, rien n'est jugé faux. Tiens : la note compte après la tenue réglée
 // dans la bande de justesse réglée (±35 cents au départ), à l'octave près. Puis la note suivante, puis l'exercice suivant, sans fin.
+// Les réglages d'une séance. En mains libres, sans les accords et gammes du jazz : l'app n'a pas de phrase enregistrée pour
+// les annoncer (la voix de synthèse coupe le son de la page sur iPhone) ni d'exemple pour les reconnaître.
+function reglagesDe(exo, mains) {
+  const r = JSON.parse(JSON.stringify(prefs[exo]));
+  if (mains && Array.isArray(r.types)) r.types = r.types.filter((id) => !([...ACCORDS, ...GAMMES].find((q) => q.id === id) || {}).jazz);
+  return r;
+}
 async function startChant(exo, mains = false) {
   const au = await ouvrirSon(), banc = await chargerPiano(au.ctx);
   const at = new Date().toISOString(), pitch = new Pitch({ win: 1024 });
-  const s = { kind: 'chant', exo, input: 'chant', r: JSON.parse(JSON.stringify(prefs[exo])), banc, pitch, hold: new Hold({ tol: tolerance(), holdMs: tenue(), fauxCents: AUTRE_NOTE }),
+  const s = { kind: 'chant', exo, input: 'chant', r: reglagesDe(exo, mains), banc, pitch, hold: new Hold({ tol: tolerance(), holdMs: tenue(), fauxCents: AUTRE_NOTE }),
     forced: params.get(IMPOSE[exo]) ? params.get(IMPOSE[exo]).split(',') : null, it: null, j: 0, n: 0, track: [], results: [], replays: 0, reprises: 0, aides: 0, fauxJ: -1, courbe: prefs.courbe, phase: 'ecoute', part: 0,
     level: 0, rate: au.ctx.sampleRate, pcm: [], pcmN: 0, over: false, pause: false, at, id: nouvelId(at), listenFrom: Infinity };
   pitch.onPitch = (q) => onPitch(s, q);
@@ -911,8 +921,8 @@ const AUTRES_NOMS = { sixte: 9, six: 9, 'six mineur': 8, 'sept mineur': 10, 'sep
 const VOCABS = {
   noms: { titre: 'les noms d\'intervalles', mots: [...NOMS, ...Object.keys(AUTRES_NOMS)], classe: (m) => (m in AUTRES_NOMS ? AUTRES_NOMS[m] - 1 : NOMS.indexOf(m)), cle: 'solfege.noms', livre: 'noms.json', rev: 2, rien: ['commandes', 'gammes', 'syllabes', 'piano', 'fin', 'chant'] },
   commandes: { titre: 'les commandes', mots: COMMANDES, classe: (m) => (COMMANDES.includes(m) ? m : -1), cle: 'solfege.voix.commandes', livre: 'voix-commandes.json', rien: ['piano', 'fin', 'chant'] },
-  accords: { titre: 'les noms d\'accords', mots: ACCORDS.map((a) => a.dit), classe: (m) => (ACCORDS.find((a) => a.dit === m) || { id: -1 }).id, cle: 'solfege.voix.accords', livre: 'voix-accords.json', rien: ['commandes', 'noms', 'syllabes', 'piano', 'fin', 'chant'] },
-  gammes: { titre: 'les noms de gammes', mots: GAMMES.map((g) => g.dit || g.nom), classe: (m) => (GAMMES.find((g) => (g.dit || g.nom) === m) || { id: -1 }).id, cle: 'solfege.voix.gammes', livre: 'voix-gammes.json', rien: ['commandes', 'noms', 'syllabes', 'piano', 'fin', 'chant'] },
+  accords: { titre: 'les noms d\'accords', mots: ACCORDS.filter((a) => !a.jazz).map((a) => a.dit), classe: (m) => (ACCORDS.find((a) => a.dit === m) || { id: -1 }).id, cle: 'solfege.voix.accords', livre: 'voix-accords.json', rien: ['commandes', 'noms', 'syllabes', 'piano', 'fin', 'chant'] },
+  gammes: { titre: 'les noms de gammes', mots: GAMMES.filter((g) => !g.jazz).map((g) => g.dit || g.nom), classe: (m) => (GAMMES.find((g) => (g.dit || g.nom) === m) || { id: -1 }).id, cle: 'solfege.voix.gammes', livre: 'voix-gammes.json', rien: ['commandes', 'noms', 'syllabes', 'piano', 'fin', 'chant'] },
 };
 function lireVoix(id = 'noms') {
   try { const v = JSON.parse(localStorage.getItem(VOCABS[id].cle) || 'null'); return v && v.v === 1 && v.series.length ? v : null; } catch (e) { return null; }
@@ -1036,11 +1046,12 @@ function renderNoms() {
 // si c'était joué ensemble, comparer avec les réponses barrées, puis passer à la suite.
 function choixHTML(liste) {
   const ecoute = S.kind === 'reco';
-  return `<div id="choix">${liste.map(([v, t]) => { const f = S.faux.has(String(v)); return `<button type="button" data-r="${v}" class="${f ? 'faux' : S.bon === String(v) ? 'bon' : ''}"${f && !ecoute ? ' disabled' : ''}${f && ecoute ? ` aria-label="Écouter ${t}"` : ''}>${t}</button>`; }).join('')}</div>`;
+  return `<div id="choix">${liste.map(([v, t]) => { const f = S.faux.has(String(v)); return `<button type="button" data-r="${v}" class="${f ? 'faux' : S.bon === String(v) || (S.trouves && S.trouves.has(String(v))) ? 'bon' : ''}"${f && !ecoute ? ' disabled' : ''}${f && ecoute ? ` aria-label="Écouter ${t}"` : ''}>${t}</button>`; }).join('')}</div>`;
 }
 function repondre(val) {
   const s = S;
   if (!s || s.over || s.pause || (s.kind !== 'reco' && !(s.kind === 'noms' && s.input === 'toucher'))) return;
+  if (s.exo === 'rHarmonie') { repondreGammes(s, String(val)); return; }
   if (s.kind === 'reco' && !s.mains && s.faux.has(String(val))) { ecouterReponse(val); return; }
   if (s.etat === 'ok') return;
   const juste = s.exo === 'rAccords' ? val === s.it.id : s.exo === 'rGammes' ? memesNotes(val, s.it.id) : +val === s.it.st;
@@ -1058,11 +1069,38 @@ function repondre(val) {
   s.nextT = setTimeout(() => { if (S === s && !s.over) (s.kind === 'noms' ? suivantNom : suivantReco)(); }, s.premier ? ENCHAINE_MS : APRES_ERREUR_MS);
 }
 
+// Gammes d'un accord : plusieurs réponses justes. La question est finie quand toutes sont trouvées ; elle compte juste si
+// aucune gamme fausse n'a été touchée avant. Une réponse déjà marquée (trouvée ou barrée), ou n'importe laquelle une fois la
+// question finie, fait entendre sa gamme sur l'accord.
+function repondreGammes(s, val) {
+  if (s.etat === 'ok' || s.faux.has(val) || s.trouves.has(val)) { ecouterReponse(val); return; }
+  const trace = (v) => s.v.push({ v, rep: val, quoi: s.it.quoi, ecoutes: s.ecoutes || 0, time: (performance.now() - s.t0) / 1000 });
+  if (!s.it.bons.includes(val)) {
+    if (s.premier === null) { s.premier = false; trace('faux'); }
+    s.faux.add(val); s.etat = 'faux'; render(); ligne(); bip('faux'); return;
+  }
+  s.trouves.add(val);
+  if (s.trouves.size < s.it.bons.length) { render(); bip('juste'); return; }
+  if (s.premier === null) { s.premier = true; trace('ok'); }
+  s.etat = 'ok'; s.n += 1; s.attend = !s.premier;
+  render(); ligne(); bip('juste');
+  if (s.v.length % 16 === 0) sauver(s);
+  if (!s.attend) s.nextT = setTimeout(() => { if (S === s && !s.over) suivantReco(); }, 2 * APRES_ERREUR_MS / 3);
+}
+// L'accord plaqué, puis la gamme montée une octave au-dessus de sa fondamentale.
+async function jouerAccordGamme(id) {
+  if (!(await sonPret())) return;
+  const it = S.it;
+  couper(AU.ctx);
+  for (const m of it.notes) jouer(AU.ctx, S.banc, m, 2.6, 0.9 / Math.sqrt(it.notes.length), 0);
+  [...GAMMES.find((g) => g.id === id).tons, 12].forEach((t, i) => jouer(AU.ctx, S.banc, 60 + it.racine + t, 0.6, 0.7, 0.55 + i * 0.24));
+}
+
 // ---------- reconnaissance à l'oreille : intervalles, accords, gammes ----------
 // Le piano joue, on touche ce qu'on a entendu. Sans micro. L'icône du haut-parleur rejoue.
 async function startReco(exo, mains = false) {
   const au = await ouvrirSon(mains), banc = await chargerPiano(au.ctx), at = new Date().toISOString();
-  const s = { kind: 'reco', exo, input: mains ? 'mains' : 'toucher', mains, r: JSON.parse(JSON.stringify(prefs[exo])), banc, it: null, etat: 'attend', premier: null, faux: new Set(), bon: null, ecoutes: 0, attend: false,
+  const s = { kind: 'reco', exo, input: mains ? 'mains' : 'toucher', mains, r: reglagesDe(exo, mains), banc, it: null, etat: 'attend', premier: null, faux: new Set(), bon: null, ecoutes: 0, attend: false,
     v: [], n: 0, level: 0, over: false, pause: false, at, id: nouvelId(at), t0: performance.now() };
   $('systems').className = 'chant';
   if (mains) {
@@ -1083,6 +1121,9 @@ function suivantReco() {
   if (s.exo === 'rIntervalles') {
     const q = tirerIntervalle(r, Math.random, s.it);
     it = { ...q, notes: [q.ref, q.cible], jeu: un([r.melodique !== false && 'mel', r.harmonique && 'harm'].filter(Boolean)), quoi: [q.ref, q.cible] };
+  } else if (s.exo === 'rHarmonie') {
+    const q = tirerAccordGammes(r, Math.random, s.it);
+    it = { ...q, notes: q.tons, jeu: 'harm', quoi: [q.id, q.racine] };
   } else if (s.exo === 'rAccords') {
     const q = tirerAccord(r, Math.random, s.it);
     it = { ...q, notes: q.tons, jeu: un([r.plaque !== false && 'harm', r.arpege && 'mel'].filter(Boolean)), quoi: [q.id, q.racine] };
@@ -1091,7 +1132,7 @@ function suivantReco() {
     it = { ...q, jeu: COULEURS.includes(r.jeu) ? r.jeu : 'mel', quoi: [q.id, q.racine, q.sens] };
   }
   it.quoi.push(it.jeu);
-  s.it = it; s.etat = 'attend'; s.premier = null; s.faux = new Set(); s.bon = null; s.ecoutes = 0; s.attend = false; s.erreurs = 0;
+  s.it = it; s.etat = 'attend'; s.premier = null; s.faux = new Set(); s.trouves = new Set(); s.bon = null; s.ecoutes = 0; s.attend = false; s.erreurs = 0;
   if (s.questions && s.questions.length < 5000) s.questions.push([s.ecoute.trame * 10, it.quoi]);   // instant dans le son (ms), ce qui sonne
   renderReco(); jouerReco();
   if (s.mains) relancer(s);
@@ -1130,6 +1171,7 @@ const jouerReco = (jeu) => (COULEURS.includes(jeu || S.it.jeu) ? jouerCouleur(S.
 function ecouterReponse(val) {
   const it = S.it;
   let notes;
+  if (S.exo === 'rHarmonie') { jouerAccordGamme(val); return; }
   if (S.exo === 'rIntervalles') notes = [it.ref, it.ref + it.sens * +val];
   else if (S.exo === 'rAccords') notes = ACCORDS.find((a) => a.id === val).tons.map((t) => 48 + it.racine + t);
   else if (COULEURS.includes(it.jeu)) { jouerCouleur(val, it.racine, it.jeu); return; }
@@ -1138,13 +1180,18 @@ function ecouterReponse(val) {
 }
 function renderReco() {
   if (!S || S.kind !== 'reco' || !S.it) return;
-  const r = S.r, it = S.it, liste = S.exo === 'rIntervalles' ? r.iv.map((st) => [st, INTERVALLES[st].court])
+  const r = S.r, it = S.it, liste = S.exo === 'rHarmonie' ? sansDoublon(r.gammes).map((id) => [id, gammeCourt(id)])
+    : S.exo === 'rIntervalles' ? r.iv.map((st) => [st, INTERVALLES[st].court])
     : S.exo === 'rAccords' ? ACCORDS.filter((a) => r.types.includes(a.id)).map((a) => [a.id, natureAccord(a.id)])   // la nature seule : la fondamentale ne se reconnaît pas, elle s'écrirait pour rien   // une seule écriture de la fondamentale : celle de l'accord joué
       : GAMMES.filter((g) => r.types.includes(g.id)).map((g) => [g.id, gammeCourt(g.id)]);
   const b = (e, icone, label, cls = '') => `<button type="button" class="icone ${cls}" data-e="${e}" aria-label="${label}">${icone}</button>`;
   const apres = S.attend ? (it.jeu === 'harm' ? b('suite', ICONE.suite(28), 'Les notes l\'une après l\'autre') : '') + b('suivant', ICONE.suivant(28), 'Question suivante') : '';
   $('systems').style.gap = '0px';
-  $('systems').innerHTML = b('rejouer', ICONE.ecouter(48), 'Réécouter', 'grand') + choixHTML(liste) + `<div id="apres">${apres}</div>`;
+  // Gammes d'un accord : le chiffrage se lit (le toucher le rejoue) ; un point par gamme à trouver, plein une fois trouvée
+  const tete = S.exo !== 'rHarmonie' ? b('rejouer', ICONE.ecouter(48), 'Réécouter', 'grand')
+    : `<button type="button" id="accord" data-e="rejouer" aria-label="Réécouter l'accord">${chiffrage(it.racine, it.id)}</button>`
+      + `<div id="reste" role="img" aria-label="${S.trouves.size} sur ${it.bons.length} gamme${it.bons.length > 1 ? 's' : ''}">${it.bons.map((_, i) => `<i${i < S.trouves.size ? ' class="plein"' : ''}></i>`).join('')}</div>`;
+  $('systems').innerHTML = tete + choixHTML(liste) + `<div id="apres">${apres}</div>`;
 }
 
 async function startEnreg(vocab = 'noms', retour = null, propose = false) {
@@ -1617,7 +1664,7 @@ function entendreMenuTest(s, cls) { const garde = classerML; classerML = () => (
 // moins de dix réponses est réuni au précédent), le dernier jour en chiffre, et sur trente jours ce qui est le moins sûr.
 // Justesse : la première réponse compte (lecture, reconnaissance) ; au chant, un exercice réussi sans reprise ni aide.
 const EXOS = [['Lecture', [['notes', 'Notes'], ['noms', 'Intervalles']]], ['Chant', [['intervalles', 'Intervalles'], ['portee', 'Portée'], ['accords', 'Accords'], ['gammes', 'Gammes']]],
-  ['Reconnaissance', [['rIntervalles', 'Intervalles'], ['rAccords', 'Accords'], ['rGammes', 'Gammes']]]];
+  ['Reconnaissance', [['rIntervalles', 'Intervalles'], ['rAccords', 'Accords'], ['rGammes', 'Gammes']]], ['Harmonie', [['rHarmonie', 'Gammes d\'un accord']]]];
 const CHANTS = ['intervalles', 'portee', 'accords', 'gammes'];
 const jourDe = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dureeDite = (s) => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
@@ -1705,7 +1752,7 @@ function tendanceSVG(points, W = 96, H = 26, dates = false) {
 }
 function etiquette(exo, cle) {
   if (['noms', 'rIntervalles', 'intervalles', 'portee'].includes(exo)) return INTERVALLES[cle] ? INTERVALLES[cle].court : String(cle);
-  if (exo === 'accords' || exo === 'rAccords') return ACCORDS.some((a) => a.id === cle) ? (exo === 'rAccords' ? natureAccord(cle) : chiffrage(0, cle)) : String(cle);
+  if (exo === 'accords' || exo === 'rAccords' || exo === 'rHarmonie') return ACCORDS.some((a) => a.id === cle) ? (exo === 'accords' ? chiffrage(0, cle) : natureAccord(cle)) : String(cle);
   return GAMMES.some((g) => g.id === cle) ? gammeCourt(cle) : String(cle);
 }
 // Lecture de notes : une barre par note, de la plus grave à la plus aiguë (clé de fa puis clé de sol). Une barre haute est
@@ -1831,6 +1878,15 @@ function etendueHTML(clef) {
   const [lo, hi] = prefs.notes[clef];
   return `<div class="etendue">${miniPortee(clef, lo, hi, 9)}<div class="pas">${fleches(`${clef}.0`, lo > P_MIN, hi - lo > 2, 'Note la plus grave')}<i></i>${fleches(`${clef}.1`, hi - lo > 2, hi < P_MAX, 'Note la plus aiguë')}</div></div>`;
 }
+// Accords et gammes : les usuels, puis ceux du jazz, chacun sur sa ligne.
+function rangsAccords(cle, choisis, nom) {
+  const l = (jazz) => coches(cle, ACCORDS.filter((a) => !!a.jazz === jazz).map((a) => [a.id, nom(a.id)]), (v) => choisis.includes(v));
+  return rang('Accords', l(false)) + rang('Accords jazz', l(true));
+}
+function rangsGammes(cle, choisies, parmi = GAMMES.map((g) => g.id)) {
+  const l = (f) => coches(cle, GAMMES.filter((g) => parmi.includes(g.id) && f(g)).map((g) => [g.id, gammeCourt(g.id), g.nom]), (v) => choisies.includes(v));
+  return rang('Gammes', l((g) => !g.mode && !g.jazz)) + rang('Modes', l((g) => !!g.mode)) + rang('Gammes jazz', l((g) => !!g.jazz));
+}
 function reglagesHTML() {
   const e = S.exo, r = prefs[e];
   let h = '';
@@ -1846,9 +1902,11 @@ function reglagesHTML() {
     h += rang('Intervalles', coches('noms.iv', TOUS.map((st) => [st, INTERVALLES[st].court, INTERVALLES[st].nom]), (v) => r.iv.includes(v)));
     if (r.reponse !== 'toucher') h += '<button type="button" class="lien" data-a="serie">Enregistrer une série de plus</button>';
   } else if (e[0] === 'r') {
-    const gammes = (k) => rang('Gammes', coches(`${k}.types`, GAMMES.filter((g) => !g.mode).map((g) => [g.id, gammeCourt(g.id)]), (v) => r.types.includes(v)))
-      + rang('Modes', coches(`${k}.types`, GAMMES.filter((g) => g.mode).map((g) => [g.id, gammeCourt(g.id)]), (v) => r.types.includes(v)));
-    if (e === 'rIntervalles') {
+    const gammes = (k) => rangsGammes(`${k}.types`, r.types);
+    if (e === 'rHarmonie') {
+      // les gammes de mêmes notes qu'une autre (ionien, éolien) ne sont pas proposées : elles feraient deux fois la même réponse
+      h += rangsAccords('rHarmonie.types', r.types, (id) => chiffrage(0, id)) + rangsGammes('rHarmonie.gammes', r.gammes, sansDoublon(GAMMES.map((g) => g.id)));
+    } else if (e === 'rIntervalles') {
       h += rang('Intervalles', coches(`${e}.iv`, TOUS.map((st) => [st, INTERVALLES[st].court, INTERVALLES[st].nom]), (v) => r.iv.includes(v)));
       h += rang('Notes jouées', coches(e, [['melodique', 'L\'une après l\'autre'], ['harmonique', 'Ensemble']], (v) => !!r[v]));
       const ec = r.ecart || 600;
@@ -1856,7 +1914,7 @@ function reglagesHTML() {
         + `<button type="button" data-a="pas" data-k="rIntervalles.ecart" data-v="1" aria-label="Plus long"${ec < 2000 ? '' : ' disabled'}>+</button></div>`);
       h += rang('Sens', coches(e, [['montant', 'Montant'], ['descendant', 'Descendant']], (v) => !!r[v]));
     } else if (e === 'rAccords') {
-      h += rang('Accords', coches(`${e}.types`, ACCORDS.map((a) => [a.id, natureAccord(a.id)]), (v) => r.types.includes(v)));
+      h += rangsAccords(`${e}.types`, r.types, natureAccord);
       h += rang('Notes jouées', coches(e, [['plaque', 'Ensemble'], ['arpege', 'L\'une après l\'autre']], (v) => !!r[v]));
     } else {
       // jeu : la gamme montée ou descendue, ou sa couleur (l'accord de tonique puis une mélodie tirée à chaque écoute)
@@ -1866,10 +1924,9 @@ function reglagesHTML() {
     }
   } else {
     if (e === 'accords') {
-      h += rang('Accords', coches('accords.types', ACCORDS.map((a) => [a.id, chiffrage(0, a.id)]), (v) => r.types.includes(v)));
+      h += rangsAccords('accords.types', r.types, (id) => chiffrage(0, id));
     } else if (e === 'gammes') {
-      h += rang('Gammes', coches('gammes.types', GAMMES.filter((g) => !g.mode).map((g) => [g.id, gammeCourt(g.id)]), (v) => r.types.includes(v)));
-      h += rang('Modes', coches('gammes.types', GAMMES.filter((g) => g.mode).map((g) => [g.id, gammeCourt(g.id)]), (v) => r.types.includes(v)));
+      h += rangsGammes('gammes.types', r.types);
       h += rang('Sens', coches(e, [['montant', 'Montant'], ['descendant', 'Descendant']], (v) => !!r[v]));
     } else {
       h += rang('Intervalles', coches(`${e}.iv`, TOUS.map((st) => [st, INTERVALLES[st].court, INTERVALLES[st].nom]), (v) => r.iv.includes(v)));
