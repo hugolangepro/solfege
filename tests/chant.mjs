@@ -14,7 +14,7 @@ let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 21474836
     const a = tirerIntervalle(r, rnd);
     bon = bon && Math.abs(a.cible - a.ref) === a.st && Math.min(a.ref, a.cible) >= 48 && Math.max(a.ref, a.cible) <= 72 && Math.sign(a.cible - a.ref) === a.sens;
     const p = tirerPortee(r, rnd), [x, y] = p.notes; alt[y.alt]++; vus.add(p.st * p.sens);
-    bon = bon && y.midi - x.midi === p.sens * p.st && midiOf(y.p) + y.alt === y.midi && x.alt === 0 && x.midi >= 60 && x.midi <= 76 && y.p >= -4 && y.p <= 12;
+    bon = bon && y.midi - x.midi === p.sens * p.st && midiOf(y.p) + y.alt === y.midi && x.alt === 0 && x.p >= -4 && x.p <= 12 && y.p >= -4 && y.p <= 12;      // étendue par défaut : du la grave au do aigu
     const c = tirerAccord({ types: ACCORDS.map((q) => q.id) }, rnd);
     bon = bon && c.tons[0] === c.ref && c.ref >= 48 && c.ref < 60 && c.tons.every((t, k) => !k || t > c.tons[k - 1]);
   }
@@ -22,7 +22,7 @@ let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 21474836
   check('les 22 intervalles orientés sortent sur la portée', vus.size, 22);
   console.log('    seconde note sur la portée : ' + JSON.stringify(alt) + ' (bémol, naturelle, dièse)');
   check('un seul intervalle choisi, descendant', [1, 2, 3].map(() => { const q = tirerIntervalle({ iv: [6], montant: false, descendant: true }, rnd); return q.st * q.sens; }).join(), '-6,-6,-6');
-  check('chiffrages en do', ACCORDS.map((a) => chiffrage(0, a.id)).join(' '), 'C C– C+ C° Csus4 C–7 C∆7 C7 C–∆7 C6 Cø7 C°7');
+  check('chiffrages en do', ACCORDS.map((a) => chiffrage(0, a.id)).join(' '), 'C C– C+ C° Csus4 C–7 C∆7 C7 C–∆7 C6 Cø7 C°7 C–6 C–9 C9 C7sus4 C7♭9 C7♯9 C7♯11 C7♭13 C7♯5 C7alt C∆7♯11 C∆7♯5');
   check('ø7 et °7 : notes sur do', ['m7b5', 'dim7'].map((id) => ACCORDS.find((a) => a.id === id).tons.join('-')).join(' | '), '0-3-6-10 | 0-3-6-9');
   check('fondamentales altérées', [1, 6, 8, 10].map((q) => ['maj7', 'm7', '7'].map((id) => chiffrage(q, id)).join(' ')).join(' | '), 'D♭∆7 C♯–7 D♭7 | G♭∆7 F♯–7 F♯7 | A♭∆7 A♭–7 A♭7 | B♭∆7 B♭–7 B♭7');
   { let bon = true; for (let i = 0; i < 2000; i++) { const g = tirerGamme({ types: GAMMES.map((q) => q.id), montant: true, descendant: true }, rnd), n = GAMMES.find((q) => q.id === g.id).tons.length + 1;

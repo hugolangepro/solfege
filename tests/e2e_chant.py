@@ -98,7 +98,7 @@ async def main():
             sheet = await pg.evaluate("() => ({ exos: document.querySelectorAll('#reglages [data-k=\"exo\"]').length, ecriture: document.querySelectorAll('#reglages [data-k=\"accords.notation\"]').length, accords: Array.from(document.querySelectorAll('#reglages [data-k=\"accords.types\"]')).map(b => b.textContent).join(' '), rangs: Array.from(document.querySelectorAll('#reglages .rang > span')).map(s => s.textContent) })")
             for v in ('aug', 'dim', 'mMaj7'): await pg.click(f'#reglages button[data-k="accords.types"][data-v="{v}"]')
             await pg.click('#reglages button[data-k="tenue"][data-v="1"]')
-            await pg.click('#reglages button[data-k="courbe"]')
+            await pg.click('#reglages button[data-a="bool"][data-k="courbe"][data-v="0"]')
             await pg.click('#fermer'); await pg.wait_for_timeout(1200)
             e2 = await pg.evaluate(ETAT); pr = await pg.evaluate("() => JSON.parse(localStorage.getItem('solfege.prefs'))")
             sans = await pg.evaluate("() => [document.getElementById('trace') === null, document.querySelector('#systems svg').getAttribute('height')]")
@@ -108,7 +108,7 @@ async def main():
             await pg.click('#liste button[data-exo="notes"]'); await pg.wait_for_timeout(900)
             await pg.click('#regler')
             await pg.click('#reglages button[data-k="notes.clef"][data-v="deux"]')
-            for k, v, n in (('sol.0', '-1', 3), ('sol.1', '1', 4), ('fa.0', '-1', 4), ('fa.1', '-1', 2)):
+            for k, v, n in (('notes.sol.0', '-1', 3), ('notes.sol.1', '1', 4), ('notes.fa.0', '-1', 4), ('notes.fa.1', '-1', 2)):
                 for _ in range(n): await pg.click(f'#reglages button[data-k="{k}"][data-v="{v}"]')
             rangs = await pg.evaluate("() => Array.from(document.querySelectorAll('#reglages .rang > span')).map(s => s.textContent)")
             await shot(pg, 'reglages_notes.png')

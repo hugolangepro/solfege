@@ -132,8 +132,20 @@ L'icône à côté des écouteurs, sur l'accueil. Tout vient des séances gardé
 
 ## Lecture sans fin
 
-- Les portées gardent leur place. Dès que deux notes sont lues sur une portée, la portée précédente est remplacée par la suite ;
-  après la dernière portée, la lecture reprend en haut. Le repère bleu montre la note en cours.
+- Deux portées à l'écran, et une seule avec les deux clés (7 décembre ; avant : quatre et trois). Les portées gardent leur
+  place. Dès que deux notes sont lues sur une portée, la portée précédente est remplacée par la suite ; après la dernière, la
+  lecture reprend en haut. Avec les deux clés, la ligne unique se renouvelle par moitié : dès que deux notes de la seconde
+  moitié sont lues, la première moitié est remplacée par les quatre notes suivantes, et inversement. Le repère bleu montre la
+  note en cours.
+- Au tempo (Réglages › Au tempo, 7 décembre) : une note par temps, de 30 à 140 par minute, réglé à la glissière. Le repère
+  avance d'une note à chaque temps, qu'on ait répondu ou non ; une pastille bat au milieu de la barre du haut, et un clic peut
+  marquer le temps. Une réponse compte pour le temps le plus proche, de 0,3 temps avant à 0,7 temps après ; seule la première
+  compte ; à la voix, la note est jugée sans l'alignement des syllabes (la syllabe tombe dans un temps ou non). Un temps passé
+  sans réponse est une note manquée, en rouge. Deux temps pour rien au départ et après les réglages. Huit notes manquées de
+  suite : la lecture s'arrête et ces huit notes sont oubliées ; un toucher la relance. Clic mesuré : un clic aussi fort que
+  la voix, mêlé à l'enregistrement de référence, ne change aucun verdict (35 justes, 2 fausses, avec ou sans), et des clics
+  seuls ne donnent aucune syllabe. Mesure faite sur un mélange numérique : un haut-parleur de téléphone dans une pièce reste à
+  essayer.
 - Étendue : pour chaque clé, la note la plus grave et la plus aiguë se règlent sur la portée des réglages, jusqu'à trois lignes
   supplémentaires de chaque côté. La place gardée autour des portées suit l'étendue.
 - L'alignement des syllabes sur les notes travaille sur une fenêtre de 48 notes (`Suivi`, dans `engine.js`) : toutes les 16 notes
@@ -143,6 +155,15 @@ L'icône à côté des écouteurs, sur l'accueil. Tout vient des séances gardé
 - Réponse au toucher (Réglages › Réponse › Au toucher) : un clavier d'une octave, do à si, sous les portées, pour lire là où on
   ne peut pas parler. Seule la note compte, pas l'octave. Le micro reste fermé. Sur Mac, la rangée du milieu joue do à si : Q S D F G H J en AZERTY
   (A S D F G H J en QWERTY).
+
+## Réglages : règles communes (7 décembre)
+
+- Un réglage qui s'allume ou s'éteint s'écrit comme les autres : son nom en titre, « Oui » et « Non » dessous, le choix
+  souligné (`ouiNon` dans `app.js`) : courbe de la voix, dièses et bémols, chanter d'abord la note de départ, au tempo, clic,
+  garder le son des séances.
+- Une valeur à choisir dans une plage se règle à la glissière (`glisse`) : notes à la suite, tempo.
+- Tout exercice écrit sur une portée a son étendue, réglée comme en lecture de notes (`etendueHTML(clef, exo)`) : Lecture ›
+  Notes, Lecture › Intervalles (par clé), Chant › Portée.
 
 ## Mise en ligne
 
@@ -208,6 +229,9 @@ Vise : on cherche la note ; la courbe bleue montre la voix, la ligne du milieu e
 Tiens : la note compte après la tenue réglée (0,7 s au départ, de 0,3 à 2 s) dans la bande de ±50 cents, à l'octave près ; la bande
 fonce pendant la tenue. Les 150 premières millisecondes d'une émission ne sont pas jugées, la médiane absorbe le vibrato,
 un glissando qui traverse la bande ne compte pas. L'exercice suivant arrive seul.
+Portée (7 décembre) : de 2 à 6 notes à chanter à la suite (Réglages › Notes à la suite, glissière). Chaque note est à un
+intervalle coché de la précédente ; au-delà de deux notes, la suite tient dans une neuvième quand c'est possible (chantable
+d'un trait), une même place ne porte pas deux altérations différentes, et toutes les notes restent dans l'étendue réglée.
 
 Pas à tâtons : une autre note tenue une demi-seconde (à 75 cents au moins de la cible), ou plus de deux secondes au-delà de la
 tenue pour trouver la note suivante, et l'exercice reprend à sa première note après avoir fait réentendre la note de départ ;

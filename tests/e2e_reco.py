@@ -75,7 +75,7 @@ async def main():
                 alts += e[1]; vus.add(e[0])
                 await pg.click(f'#choix button[data-r="{e[0]}"]'); await pg.wait_for_timeout(420)
             print('Lecture d\'intervalles au toucher, sans altérations (défaut) : 40 intervalles,', len(vus), 'différents, notes altérées :', sum(1 for a in alts if a), '| boutons :', [c[1] for c in (await pg.evaluate(IT))['choix']])
-            await pg.click('#regler'); await pg.click('#reglages button[data-k="noms"][data-v="alterations"]'); await pg.click('#fermer'); await pg.wait_for_timeout(500)
+            await pg.click('#regler'); await pg.click('#reglages button[data-a="bool"][data-k="noms.alterations"][data-v="1"]'); await pg.click('#fermer'); await pg.wait_for_timeout(500)
             alts = []
             for _ in range(40):
                 e = await pg.evaluate("() => { const s = window.__solfege.session; return [s.it.st, s.it.notes.map(n => n.alt)]; }")

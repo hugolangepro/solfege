@@ -6,13 +6,13 @@ import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, RIEN, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-12-06.2';
+const VERSION = '2026-12-07.1';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let DEBUG = params.has('debug');
 try { if (localStorage.getItem('solfege.debug') === '1') DEBUG = true; } catch (e) { /* stockage indisponible */ }
 const TEST_MIDI = params.get('input') === 'midi';      // tests sans clavier branché
-const N_SYS = 4, N_SYS_PIANO = 3;
+const N_SYS = 2, N_SYS_PIANO = 1;                      // portées à l'écran : deux lignes ; avec les deux clés, une seule, renouvelée par moitié
 const RED_CONF = 0.9;                                  // une syllabe au moins aussi nette colore la note en rouge sans attendre la suivante
 const COMMIT_MS = 2500;                                // silence après lequel une syllabe nette restée sans note compte comme réponse
 const TOURNE = 2;                                      // notes lues sur une portée avant que la portée précédente soit renouvelée
@@ -32,11 +32,11 @@ const DIAG_MAX = 16000 * (+params.get('morceau') || 300);   // son gardé : par 
 const TOUS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const prefs = {
   exo: 'notes', tenue: 700, tol: 35, courbe: true, garderSon: true, accordsVus: ACCORDS.map((a) => a.id),
-  notes: { clef: 'sol', input: 'voix', sol: [-2, 10], fa: [-2, 10] },
+  notes: { clef: 'sol', input: 'voix', sol: [-2, 10], fa: [-2, 10], pulse: false, bpm: 60, clic: false },      // pulse : lecture au tempo
   intervalles: { iv: TOUS.slice(), montant: true, descendant: true, depart: true },
-  portee: { iv: TOUS.slice(), montant: true, descendant: true },
+  portee: { iv: TOUS.slice(), montant: true, descendant: true, n: 2, sol: [-4, 12] },      // n : notes à chanter à la suite, de 2 à 6
   accords: { types: ACCORDS.filter((a) => !a.jazz).map((a) => a.id) },
-  noms: { clef: 'sol', iv: TOUS.slice(), reponse: 'voix', alterations: false },
+  noms: { clef: 'sol', iv: TOUS.slice(), reponse: 'voix', alterations: false, sol: [-4, 12], fa: [-4, 12] },
   gammes: { types: ['majeure', 'mineure', 'harmonique', 'pentaMaj', 'pentaMin'], montant: true, descendant: false },
   rIntervalles: { iv: TOUS.slice(), melodique: true, harmonique: false, montant: true, descendant: true, ecart: 600 },
   rAccords: { types: ACCORDS.filter((a) => !a.jazz).map((a) => a.id), plaque: true, arpege: false },
@@ -222,6 +222,7 @@ async function lancer(exo, opts = {}) {
     // Mains libres se prend ou se quitte dans l'exercice, quand il s'y prête ; la rangée du bas disparaît quand elle est vide.
     $('ml').hidden = !(ML_OK.includes(S.exo) && (S.kind === 'chant' || S.kind === 'reco')); $('ml').setAttribute('aria-pressed', String(!!S.mains));
     $('commandes').hidden = $('aides').hidden && $('mic').hidden;
+    if (!S.pulse) $('pouls').hidden = true;
     show('page'); render(); ligne(); levelLoop();
     if (S && !direct(S) && S.input !== 'toucher') {
       // aucun son reçu après trois secondes : le contexte audio attend un geste, une touche sur la page le relance
@@ -291,6 +292,7 @@ async function startNotes() {
   if (input !== 'voix') {                                  // clavier MIDI ou clavier à l'écran : pas de micro
     fermerSon();
     S = { ...base, v: [], k: 0, t0: performance.now() };
+    pulseInit(S, r);
     return;
   }
   const au = await ouvrirSon(), model = await modelP;
@@ -306,12 +308,13 @@ async function startNotes() {
   rec.onRaw = (c) => onRaw(s, c);
   au.lag = DEBUG ? [] : null;
   S = s;
+  pulseInit(s, r);
   au.sink = (y) => { if (!s.over) rec.push(DEBUG || s.garde ? garder(s, y) : y); };
 }
 
 const direct = (s) => s.input === 'midi' || s.input === 'touches';
-const lus = (s) => (direct(s) ? s.k : s.suivi.best());
-const verdictsDe = (s, a, b) => (direct(s) ? Array.from({ length: b - a }, (_, i) => s.v[a + i] ?? null) : s.suivi.verdicts(a, b));
+const lus = (s) => (s.pulse ? s.pulse.fait : direct(s) ? s.k : s.suivi.best());
+const verdictsDe = (s, a, b) => (direct(s) || s.pulse ? Array.from({ length: b - a }, (_, i) => s.v[a + i] ?? null) : s.suivi.verdicts(a, b));
 function verdicts() { return S && S.kind === 'notes' ? verdictsDe(S, 0, lus(S)) : []; }
 
 // Taille des portées : la plus grande qui laisse tenir tous les systèmes dans la hauteur de l'écran.
@@ -329,7 +332,8 @@ function layout() {
 }
 
 // La page ne s'arrête jamais : les portées gardent leur place, et dès que deux notes sont lues sur une portée,
-// la portée précédente est remplacée par la suite. Après la dernière portée, la lecture reprend en haut.
+// la portée précédente est remplacée par la suite. Après la dernière portée, la lecture reprend en haut. Deux lignes à
+// l'écran ; avec les deux clés, une seule, dont la moitié déjà lue est remplacée dès que deux notes de l'autre moitié sont lues.
 function render() {
   if (!S) return;
   if (S.kind === 'chant') { renderChant(); return; }
@@ -341,19 +345,25 @@ function render() {
   const { W, s, gap, nSys } = layout(), voix = S.input === 'voix';
   // Note en cours, et syllabe nette qui ne lui correspond pas : la note passe au rouge tout de suite. La syllabe suivante
   // tranche : une correction la valide, la note d'après la confirme fausse.
-  const k = lus(S), pend = voix ? S.suivi.pending(RED_CONF) : null, cur = pend ? k + 1 : k;
-  const L = Math.floor(cur / PER), first = cur % PER < TOURNE && L > 0 ? L - 1 : L;
-  const a = first * PER, b = (first + nSys) * PER;
+  // au tempo : le repère suit la pulsation (S.k), les notes sont jugées un peu après (lus)
+  const k = S.pulse ? S.k : lus(S), pend = voix && !S.pulse ? S.suivi.pending(RED_CONF) : null, cur = pend ? k + 1 : k;
+  // Un bloc = ce qui se renouvelle d'un coup : une ligne, ou une demi-ligne quand il n'y en a qu'une (les deux clés). Les
+  // blocs gardent leur place ; dès que TOURNE notes sont lues dans un bloc, le précédent est remplacé par la suite.
+  const U = nSys === 1 ? PER / 2 : PER, nB = nSys === 1 ? 2 : nSys;
+  const L = Math.floor(cur / U), first = cur % U < TOURNE && L > 0 ? L - 1 : L;
+  const a = first * U, b = (first + nB) * U;
   noteAt(S, b - 1);
-  const v = verdictsDe(S, a, b), html = new Array(nSys);
-  for (let l = first; l < first + nSys; l++) {
-    const notes = S.notes.slice(l * PER, l * PER + PER);
+  const v = verdictsDe(S, a, b), blocs = new Array(nB);
+  for (let l = first; l < first + nB; l++) {
+    const notes = S.notes.slice(l * U, l * U + U);
     const states = notes.map((n, i) => {
-      const j = l * PER + i, q = v[j - a];
-      return { j, kind: q ? q.v : pend && j === k ? 'faux' : 'next', cur: j === cur };
+      const j = l * U + i, q = v[j - a];
+      // au tempo, une note passée sans réponse est rouge comme une note fausse
+      return { j, kind: q ? (S.pulse && q.v === 'manque' ? 'faux' : q.v) : pend && j === k ? 'faux' : 'next', cur: j === cur };
     });
-    html[l % nSys] = systemSVG(notes, states, W, s, S.clefs, S.et);
+    blocs[l % nB] = { notes, states };
   }
+  const html = nSys === 1 ? [systemSVG(blocs.flatMap((q) => q.notes), blocs.flatMap((q) => q.states), W, s, S.clefs, S.et)] : blocs.map((q) => systemSVG(q.notes, q.states, W, s, S.clefs, S.et));
   $('systems').style.gap = gap + 'px';
   $('systems').innerHTML = html.join('');
   if (S.draw && S.draw.length < 60000) S.draw.push(performance.now() - t0);
@@ -371,7 +381,9 @@ function ligne() {
   if (!S) return;
   if ($('result').dataset.alerte) { if (!AU || !AU.got) return; delete $('result').dataset.alerte; }
   let t = '';
-  if (S.kind === 'notes') {
+  if (S.kind === 'notes' && S.pulse && S.pulse.arret) {
+    t = 'En pause. Touche l\'écran pour reprendre.';
+  } else if (S.kind === 'notes') {
     const k = lus(S), m = mesure(verdictsDe(S, Math.max(0, k - 32), k));
     if (m.n >= 8) t = `${m.rate} notes justes par minute · ${m.acc} %`;
   } else if (S.kind === 'chant' && S.n) {
@@ -389,6 +401,12 @@ function ligne() {
 function onCandidate(sess, c) {
   if (sess !== S || S.over || S.pause || S.muet || c.time < S.tStart) return;
   c.delay = S.rec.clock - c.time;                        // son écoulé depuis l'ancre de la syllabe au moment où elle est reconnue
+  if (S.pulse) {                                         // au tempo : la syllabe répond à la note de son temps, sans alignement
+    S.heard.push(c);
+    const i = pulseIndex(S, performance.now() - c.delay * 1000);
+    if (i !== null) { S.v[i] = { v: c.cls === noteAt(S, i).cls ? 'ok' : 'faux', cls: c.cls, time: c.time, conf: c.conf }; render(); ligne(); }
+    return;
+  }
   S.heard.push(c); S.suivi.push(c);
   afterPush();
 }
@@ -434,19 +452,75 @@ function watchGate() {
 // Clavier à l'écran : une octave, la note est jugée par son nom (comme à la voix), quelle que soit l'octave écrite.
 function onTouche(cls) {
   if (!S || S.over || S.pause || S.kind !== 'notes' || S.input !== 'touches') return;
-  const n = noteAt(S, S.k);
-  S.v[S.k] = { v: cls === n.cls ? 'ok' : 'faux', cls, time: (performance.now() - S.t0) / 1000 };
+  const i = S.pulse ? pulseIndex(S, performance.now()) : S.k;
+  if (i === null) return;
+  const n = noteAt(S, i);
+  S.v[i] = { v: cls === n.cls ? 'ok' : 'faux', cls, time: (performance.now() - S.t0) / 1000 };
   if (cls !== n.cls) bip('faux');
-  S.k += 1;
+  if (!S.pulse) S.k += 1;
   render(); ligne(); jalon(S);
 }
 function onMidiNote(note) {
   if (!S || S.over || S.pause || S.kind !== 'notes' || S.input !== 'midi') return;
-  const n = noteAt(S, S.k);
-  S.v[S.k] = { v: note === n.midi ? 'ok' : 'faux', midi: note, time: (performance.now() - S.t0) / 1000 };
+  const i = S.pulse ? pulseIndex(S, performance.now()) : S.k;
+  if (i === null) return;
+  const n = noteAt(S, i);
+  S.v[i] = { v: note === n.midi ? 'ok' : 'faux', midi: note, time: (performance.now() - S.t0) / 1000 };
   if (note !== n.midi) bip('faux');
-  S.k += 1;
+  if (!S.pulse) S.k += 1;
   render(); ligne(); jalon(S);
+}
+
+// ---------- lecture au tempo ----------
+// Une pulsation régulière (Réglages › Pulsation) : la note i se dit sur le temps i, le repère avance d'une note par temps, qu'on
+// ait répondu ou non. Une réponse compte pour le temps le plus proche, de 0,3 temps avant à 0,7 temps après ; la première
+// seule compte. Un temps passé sans réponse est une note manquée (à la voix, on attend 0,7 s de plus : la syllabe est
+// reconnue après avoir été dite). Deux temps pour rien au départ et à chaque reprise. Huit notes manquées de suite : la
+// pulsation s'arrête et ces huit notes sont oubliées ; un toucher la relance. La pastille du haut bat sur chaque temps ; le
+// clic (réglage) est programmé sur l'horloge du son, un peu avant le temps.
+const PULSE_TOT = 0.3, PULSE_TARD = 0.7, PULSE_ARRET = 8, PULSE_LAT_VOIX = 700;
+const bpmDe = (r) => Math.max(30, Math.min(140, Math.round(+params.get('bpm') || r.bpm || 60)));
+function pulseInit(s, r) {
+  $('pouls').hidden = !r.pulse;
+  if (!r.pulse) return;
+  const T = 60000 / bpmDe(r);
+  s.v = s.v || []; s.k = s.k || 0;
+  s.pulse = { T, t0: performance.now() + 2 * T + 200, min: 0, fait: 0, batt: -99, prog: -99, clic: !!r.clic, lat: s.input === 'voix' ? PULSE_LAT_VOIX : 0, manques: 0, arret: false, gel: false };
+  if (s.pulse.clic && (!AU || AU.ctx.state === 'closed')) ouvrirSon(false).catch(() => {});      // au toucher, le son n'est pas encore ouvert
+  const t = setInterval(() => { if (S !== s || s.over) { clearInterval(t); return; } pulseTick(s); }, 25);
+}
+function pulseIndex(s, tMs) {
+  const p = s.pulse;
+  if (p.arret || p.gel) return null;
+  const i = Math.floor((tMs - p.t0) / p.T + PULSE_TOT);
+  return i < p.min || i < p.fait || s.v[i] ? null : i;
+}
+function pulseTick(s) {
+  const p = s.pulse, now = performance.now();
+  if (s.pause || s.muet || p.arret) { p.gel = true; return; }
+  if (p.gel) { p.gel = false; p.min = p.fait = s.k; s.v.length = s.k; p.t0 = now + 2 * p.T - s.k * p.T; p.batt = p.prog = s.k - 3; p.manques = 0; }
+  const x = (now - p.t0) / p.T, b = Math.floor(x);
+  if (p.clic && AU && AU.ctx.state === 'running' && b + 1 > p.prog && (b + 1 - x) * p.T < 120) { p.prog = b + 1; clic(Math.max(0, (b + 1 - x) * p.T / 1000)); }
+  if (b > p.batt) { p.batt = b; const e = $('pouls'); e.classList.add('bat'); setTimeout(() => e.classList.remove('bat'), Math.min(140, p.T / 3)); }
+  let change = false;
+  for (; now > p.t0 + (p.fait + PULSE_TARD) * p.T + p.lat; p.fait++) {
+    if (s.v[p.fait]) p.manques = 0; else { s.v[p.fait] = { v: 'manque' }; p.manques += 1; change = true; }
+  }
+  if (p.manques >= PULSE_ARRET) {                        // plus personne ne lit : on s'arrête là où la lecture s'est arrêtée
+    const i0 = p.fait - p.manques;
+    s.v.length = i0; s.k = p.fait = p.min = i0; p.manques = 0; p.arret = true;
+    render(); ligne(); return;
+  }
+  const k = Math.max(p.min, b, 0);
+  if (k !== s.k) { s.k = k; change = true; }
+  if (change) { render(); ligne(); jalon(s); }
+}
+// Le clic du tempo : 20 ms à 1,6 kHz, bien plus court qu'une syllabe.
+function clic(dans) {
+  const ctx = AU.ctx, t = ctx.currentTime + dans, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine'; o.frequency.value = 1600;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.3, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.022);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.03);
 }
 
 // Le micro de la barre se remplit avec le niveau du son reçu. Le toucher coupe l'écoute : l'app n'entend plus rien, le temps
@@ -508,7 +582,9 @@ function jalon(s) {
 }
 function sauver(s) {
   if (s.kind === 'notes') {
-    const k = lus(s), v = verdictsDe(s, s.rec0, k), m = mesure(v);
+    let k = lus(s);
+    if (s.pulse) while (k > s.rec0 && s.v[k - 1] && s.v[k - 1].v === 'manque') k -= 1;      // au tempo : les temps passés sans réponse juste avant de quitter ne sont pas de la lecture
+    const v = verdictsDe(s, s.rec0, k), m = mesure(v);
     if (!m.n) return;
     const t0 = v.find((q) => q && q.time !== undefined).time;
     // Une note = [clé (0 sol, 1 fa), position sur la portée, verdict (1 juste, 0 faux, -1 non entendue),
@@ -575,7 +651,7 @@ function diagFile(s = S) {
       // par exercice chanté : ce qui était demandé, temps (ms), écart médian de chaque note (cents), réécoutes
       resultats: s.results.map((r) => [r.quoi, r.ms, r.cents, r.replays, r.reprises, r.aides]) };
   } else {
-    const n = Math.min(s.notes.length, s.suivi.best() + 48);
+    const n = Math.min(s.notes.length, lus(s) + 48);
     meta = { ...commun, modele: { version: s.model.version, trained: s.model.trained },
       ecran: [window.innerWidth, window.innerHeight, window.devicePixelRatio], tStart: s.tStart, mode: s.mode,
       attendu: s.notes.slice(0, n).map((q) => SYLLABES[q.cls]), clefs: s.notes.slice(0, n).map((q) => (q.clef === 'fa' ? 1 : 0)),
@@ -754,7 +830,7 @@ function suivant() {
     if (f) { const [a, b] = f.split(':').map(Number); q = { st: Math.abs(b - a), sens: Math.sign(b - a), ref: a, cible: b }; }
     it = { ...q, cibles: s.r.depart ? [q.ref, q.cible] : [q.cible], titre: `${INTERVALLES[q.st].court} ${q.sens > 0 ? '↑' : '↓'}`, dit: `${INTERVALLES[q.st].nom} ${sensDe(q.st, q.sens)}`, quoi: [q.ref, q.cible] };
   } else if (s.exo === 'portee') {
-    let q = tirerPortee(s.r, Math.random, s.it);
+    let q = tirerPortee({ ...s.r, et: s.r.sol }, Math.random, s.it);
     if (f) { const [a, b, alt] = f.split(':').map(Number), m1 = midiOf(a), m2 = midiOf(b) + (alt || 0); q = { st: Math.abs(m2 - m1), sens: Math.sign(m2 - m1), notes: [{ p: a, alt: 0, midi: m1 }, { p: b, alt: alt || 0, midi: m2 }] }; }
     it = { ...q, ref: q.notes[0].midi, cibles: q.notes.map((n) => n.midi), quoi: q.notes.map((n) => [n.p, n.alt]) };
   } else if (s.exo === 'gammes') {
@@ -864,7 +940,7 @@ function renderChant() {
     // la première note est bleue pendant qu'elle sonne ; une note tenue s'efface en gris ; le repère montre la note à chanter
     const etats = it.notes.map((q, i) => (S.phase === 'tenu' ? GREEN : S.phase === 'ecoute' && i === S.fauxJ ? RED : i < S.j ? DONE : S.phase === 'ecoute' && i === 0 ? BLUE : INK));
     o += porteeChant(it.notes, etats, vise ? S.j : -1, W, s, yb);
-    label = `Deux notes à chanter : ${INTERVALLES[it.st].nom} ${sensDe(it.st, it.sens)}.`;
+    label = n > 2 ? `${n} notes à chanter à la suite.` : `Deux notes à chanter : ${INTERVALLES[it.st].nom} ${sensDe(it.st, it.sens)}.`;
   } else {
     const accord = S.exo === 'accords';
     o += `<text id="titre" x="${r2(W / 2)}" y="${r2(6.6 * s)}" text-anchor="middle" font-family="${serif}" font-size="${r2(Math.min(4.2, W / s / (0.62 * it.titre.length + 1)) * s)}" fill="${INK}">${it.titre}</text>`;
@@ -1008,7 +1084,7 @@ async function startNoms() {
 function suivantNom() {
   const s = S, f = s.forced && s.forced.length ? s.forced.shift() : null;
   const clef = s.r.clef === 'deux' ? (Math.random() < 0.5 ? 'sol' : 'fa') : s.r.clef === 'fa' ? 'fa' : 'sol';
-  const q = tirerPortee(f ? { iv: [f], montant: true, descendant: true } : { iv: s.r.iv, montant: true, descendant: true, alterations: !!s.r.alterations }, Math.random, s.it, clef);
+  const q = tirerPortee(f ? { iv: [f], montant: true, descendant: true } : { iv: s.r.iv, montant: true, descendant: true, alterations: !!s.r.alterations, et: s.r[clef] }, Math.random, s.it, clef);
   s.it = { ...q, clef }; s.etat = 'attend'; s.premier = null; s.faux = new Set(); s.bon = null;
   if (s.questions && s.questions.length < 5000) s.questions.push([s.ecoute.trame * 10, q.st]);   // instant dans le son (ms), demi-tons attendus
   renderNoms();
@@ -1872,11 +1948,14 @@ let avant = '';
 const rang = (titre, corps) => `<div class="rang">${titre ? `<span>${titre}</span>` : ''}${corps}</div>`;
 const radios = (k, opts, cur) => `<div class="choice" role="radiogroup">${opts.map(([v, t]) => `<button type="button" role="radio" aria-checked="${v === cur}" data-a="set" data-k="${k}" data-v="${v}">${t}</button>`).join('')}</div>`;
 const coches = (k, opts, on) => `<div class="choice">${opts.map(([v, t, l]) => `<button type="button" role="checkbox" aria-checked="${on(v)}" data-a="tog" data-k="${k}" data-v="${v}"${l ? ` aria-label="${l}"` : ''}>${t}</button>`).join('')}</div>`;
+// Un réglage qui s'allume ou s'éteint : son nom en titre, « Oui » et « Non » dessous, comme tout choix des réglages.
+const ouiNon = (titre, k, on) => rang(titre, `<div class="choice" role="radiogroup" aria-label="${titre}">${[[1, 'Oui'], [0, 'Non']].map(([v, t]) => `<button type="button" role="radio" aria-checked="${!!on === !!v}" data-a="bool" data-k="${k}" data-v="${v}">${t}</button>`).join('')}</div>`);
 const fleches = (k, bas, haut, quoi) => `<button type="button" data-a="pas" data-k="${k}" data-v="-1" aria-label="${quoi} : plus grave"${bas ? '' : ' disabled'}>↓</button>`
   + `<button type="button" data-a="pas" data-k="${k}" data-v="1" aria-label="${quoi} : plus aiguë"${haut ? '' : ' disabled'}>↑</button>`;
-function etendueHTML(clef) {
-  const [lo, hi] = prefs.notes[clef];
-  return `<div class="etendue">${miniPortee(clef, lo, hi, 9)}<div class="pas">${fleches(`${clef}.0`, lo > P_MIN, hi - lo > 2, 'Note la plus grave')}<i></i>${fleches(`${clef}.1`, hi - lo > 2, hi < P_MAX, 'Note la plus aiguë')}</div></div>`;
+// Étendue d'une clé dans un exercice à portée : la note la plus grave et la plus aiguë, réglées sur une petite portée.
+function etendueHTML(clef, exo = 'notes') {
+  const [lo, hi] = prefs[exo][clef];
+  return `<div class="etendue">${miniPortee(clef, lo, hi, 9)}<div class="pas">${fleches(`${exo}.${clef}.0`, lo > P_MIN, hi - lo > 2, 'Note la plus grave')}<i></i>${fleches(`${exo}.${clef}.1`, hi - lo > 2, hi < P_MAX, 'Note la plus aiguë')}</div></div>`;
 }
 // Accords et gammes : les usuels, puis ceux du jazz, chacun sur sa ligne.
 function rangsAccords(cle, choisis, nom) {
@@ -1892,13 +1971,17 @@ function reglagesHTML() {
   let h = '';
   if (e === 'notes') {
     h += rang('Clé', radios('notes.clef', [['sol', 'Clé de sol'], ['fa', 'Clé de fa'], ['deux', 'Les deux']], r.clef));
-    h += rang('Étendue', (r.clef === 'deux' ? ['sol', 'fa'] : [r.clef]).map(etendueHTML).join(''));
+    h += rang('Étendue', (r.clef === 'deux' ? ['sol', 'fa'] : [r.clef]).map((c) => etendueHTML(c, 'notes')).join(''));
     h += rang('Réponse', radios('notes.input', [['voix', 'À la voix'], ['touches', 'Au toucher'], ...(navigator.requestMIDIAccess ? [['midi', 'Clavier MIDI']] : [])], r.input));
+    // lecture au tempo : une note par temps ; le clic s'entend dans le micro sur haut-parleur (à réserver aux écouteurs à la voix)
+    h += ouiNon('Au tempo', 'notes.pulse', r.pulse);
+    if (r.pulse) h += rang('Tempo (par minute)', glisse('notes.bpm', 30, 140, 2, bpmDe(r), 'Battements par minute')) + ouiNon('Clic', 'notes.clic', r.clic);
     if (r.input === 'midi' && !midi.inputs().length) h += `<p class="consigne">${midi.refus ? 'Accès MIDI refusé par le navigateur.' : 'Aucun clavier MIDI détecté. Branche-le : la lecture reste à la voix en attendant.'}</p>`;
   } else if (e === 'noms') {
     h += rang('Réponse', radios('noms.reponse', [['voix', 'À la voix'], ['toucher', 'Au toucher']], r.reponse));
-    h += rang('', coches('noms', [['alterations', 'Dièses et bémols']], (v) => !!r[v]));
+    h += ouiNon('Dièses et bémols', 'noms.alterations', r.alterations);
     h += rang('Clé', radios('noms.clef', [['sol', 'Clé de sol'], ['fa', 'Clé de fa'], ['deux', 'Les deux']], r.clef));
+    h += rang('Étendue', (r.clef === 'deux' ? ['sol', 'fa'] : [r.clef === 'fa' ? 'fa' : 'sol']).map((c) => etendueHTML(c, 'noms')).join(''));
     h += rang('Intervalles', coches('noms.iv', TOUS.map((st) => [st, INTERVALLES[st].court, INTERVALLES[st].nom]), (v) => r.iv.includes(v)));
     if (r.reponse !== 'toucher') h += '<button type="button" class="lien" data-a="serie">Enregistrer une série de plus</button>';
   } else if (e[0] === 'r') {
@@ -1931,16 +2014,19 @@ function reglagesHTML() {
     } else {
       h += rang('Intervalles', coches(`${e}.iv`, TOUS.map((st) => [st, INTERVALLES[st].court, INTERVALLES[st].nom]), (v) => r.iv.includes(v)));
       h += rang('Sens', coches(e, [['montant', 'Montant'], ['descendant', 'Descendant']], (v) => !!r[v]));
-      if (e === 'intervalles') h += rang('', coches(e, [['depart', 'Chanter d\'abord la note de départ']], (v) => !!r[v]));
+      if (e === 'intervalles') h += ouiNon('Chanter d\'abord la note de départ', 'intervalles.depart', r.depart);
+      if (e === 'portee') h += rang('Étendue', etendueHTML('sol', 'portee'));
+      // Portée : le nombre de notes à chanter à la suite, à la glissière
+      if (e === 'portee') h += rang('Notes à la suite', glisse('portee.n', 2, 6, 1, Math.max(2, Math.min(6, Math.round(r.n) || 2)), 'Nombre de notes à chanter à la suite'));
     }
     const t = prefs.tenue;
     // justesse : l'écart toléré autour de la note, en cents (100 cents = un demi-ton)
     h += rang('Justesse (cents)', radios('tol', TOLS.map((v) => [v, `±${v}`]), prefs.tol));
     h += rang('Tenue de la note', `<div class="pas"><button type="button" data-a="pas" data-k="tenue" data-v="-1" aria-label="Tenue plus courte"${t > 300 ? '' : ' disabled'}>−</button><output>${(t / 1000).toFixed(1).replace('.', ',')} s</output>`
       + `<button type="button" data-a="pas" data-k="tenue" data-v="1" aria-label="Tenue plus longue"${t < 2000 ? '' : ' disabled'}>+</button></div>`);
-    h += rang('', coches('courbe', [['courbe', 'Courbe de la voix']], () => prefs.courbe));
+    h += ouiNon('Courbe de la voix', 'courbe', prefs.courbe);
   }
-  if (S.garde !== undefined) h += rang('Son des séances', coches('garderSon', [['garderSon', 'Garder pour améliorer la reconnaissance']], () => prefs.garderSon) + '<div id="sons" class="sons"></div>');
+  if (S.garde !== undefined) h += ouiNon('Garder le son des séances', 'garderSon', prefs.garderSon) + rang('', '<div id="sons" class="sons"></div>');
   if (S.mains) {
     // la voix de l'app est livrée ; une série de plus, dite dans les conditions du moment, l'affine
     const voc = VOC_RECO[e];
@@ -1949,6 +2035,15 @@ function reglagesHTML() {
   if (DEBUG && S && S.pcm && S.pcmN) h += '<button type="button" id="share" data-a="part">Partager l\'audio de la séance</button>';
   return h;
 }
+// Glissière : la valeur suit le doigt, sans redessiner les réglages (le geste serait coupé).
+const glisse = (k, min, max, pas, v, nom) => `<div class="glisse"><input type="range" min="${min}" max="${max}" step="${pas}" value="${v}" data-k="${k}" aria-label="${nom}"><output>${v}</output></div>`;
+$('reglages').addEventListener('input', (e) => {
+  const t = e.target;
+  if (!t.matches || !t.matches('.glisse input[data-k]')) return;
+  const [exo, cle] = t.dataset.k.split('.'), v = Math.max(+t.min, Math.min(+t.max, Math.round(+t.value) || +t.min));
+  prefs[exo][cle] = v;
+  t.nextElementSibling.textContent = v;
+});
 function ouvrirReglages() {
   if (!S || occupe) return;
   S.pause = true; clearTimeout(S.promptT);
@@ -1997,6 +2092,9 @@ function reglage(b) {
   } else if (a === 'set') {
     const [e, c] = k.split('.'); prefs[e][c] = v;
     if (k === 'notes.input' && v === 'midi') midi.open().catch(() => { midi.refus = true; }).then(() => { if (!$('sheet').hidden) $('reglages').innerHTML = reglagesHTML(); });
+  } else if (a === 'bool') {
+    const [e, c] = k.split('.');
+    if (c) prefs[e][c] = v === '1'; else prefs[e] = v === '1';
   } else if (a === 'tog' && k === 'courbe') {
     prefs.courbe = !prefs.courbe;
   } else if (a === 'tog' && k === 'garderSon') {
@@ -2016,7 +2114,7 @@ function reglage(b) {
     if (k === 'tenue') prefs.tenue = Math.max(300, Math.min(2000, prefs.tenue + 100 * +v));
     else if (k === 'rIntervalles.ecart') prefs.rIntervalles.ecart = Math.max(200, Math.min(2000, (prefs.rIntervalles.ecart || 600) + 100 * +v));
     else {
-      const [clef, i] = k.split('.'), e = prefs.notes[clef];
+      const [exo, clef, i] = k.split('.'), e = prefs[exo][clef];
       e[+i] += +v;
       e[0] = Math.max(P_MIN, Math.min(e[0], P_MAX - 2)); e[1] = Math.min(P_MAX, Math.max(e[1], e[0] + 2));
     }
@@ -2146,6 +2244,7 @@ $('systems').addEventListener('click', (e) => {
   }
 });
 $('page').addEventListener('click', () => {
+  if (S && S.pulse && S.pulse.arret) S.pulse.arret = false;          // la pulsation arrêtée repart, deux temps pour rien
   if (AU && AU.ctx.state !== 'running') AU.ctx.resume().catch(() => {});
   if (S && S.mains && !S.muet && etatMicro(4000) !== 'ok') { S.pannes = 0; remettreSon('toucher', true); }
   ligne();
@@ -2175,4 +2274,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) envo
 // ?mains-libres (deuxième icône, raccourci) : l'accueil s'ouvre en mains libres ; le premier toucher ouvre le micro
 chargerVoix();
 majAccueil();
-window.__solfege = { VERSION, prefs, sonListe, sonGarder, ENVOI, appareil, journal: JOURNAL, partDite, FUITE, fenetres: () => bloques, bilanDe, seancesLues, semaine, notesPar, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };
+window.__solfege = { VERSION, prefs, candidat: (cls, avant = 0.15) => onCandidate(S, { cls, conf: 0.9, time: S.rec.clock - avant }), sonListe, sonGarder, ENVOI, appareil, journal: JOURNAL, partDite, FUITE, fenetres: () => bloques, bilanDe, seancesLues, semaine, notesPar, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };

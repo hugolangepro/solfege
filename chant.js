@@ -127,20 +127,42 @@ export function tirerIntervalle(r, rnd = Math.random, prev = null) {
   }
 }
 
-// Deux notes écrites en clé de sol. La première est naturelle, entre le do sous la portée et le mi du quatrième interligne ;
-// la seconde prend le bémol ou le dièse que demande l'intervalle (alt = −1, 0, 1). Elle reste entre le la grave (−4) et le do aigu (12).
-export function tirerPortee(r, rnd = Math.random, prev = null, clef = 'sol') {
+// Des notes écrites sur une portée, à chanter ou à nommer : deux au départ, jusqu'à six (r.n). Toutes restent dans l'étendue
+// réglée pour la clé (r.et = [plus grave, plus aiguë] en places sur la portée ; par défaut du la grave −4 au do aigu 12). La
+// première est naturelle ; chaque suivante est à un intervalle tiré parmi ceux cochés et prend le bémol ou le dièse qu'il
+// demande (alt = −1, 0, 1). Une étendue trop étroite pour les intervalles cochés est ignorée pour cette question. Une même place sur
+// la portée ne porte pas deux altérations différentes dans la suite (il faudrait un bécarre). Si les intervalles cochés ne
+// laissent pas la place d'une suite aussi longue (que des septièmes montantes), la plus longue trouvée est rendue.
+export function tirerPortee(r, rnd = Math.random, prev = null, clef = 'sol', n = Math.max(2, Math.min(6, Math.round(r.n) || 2))) {
   const haut = clef === 'fa' ? (p) => midiOf(p + 2) - 24 : midiOf;      // en clé de fa, la ligne du bas est un sol
-  for (let essai = 0; ; essai++) {
-    const st = pick(ivOk(r.iv), rnd), sens = pick(sensOk(r), rnd), deg = pick(INTERVALLES[st].deg, rnd);
-    const p1 = -2 + Math.floor(rnd() * 10), p2 = p1 + sens * deg;
-    if (p2 < -4 || p2 > 12) continue;
-    const m1 = haut(p1), m2 = m1 + sens * st, alt = m2 - haut(p2);
-    if (r.alterations === false && alt !== 0 && essai < 400) continue;      // sans dièse ni bémol : deux notes naturelles
-    if (Math.abs(alt) > 1) continue;
-    const it = { st, sens, notes: [{ p: p1, alt: 0, midi: m1 }, { p: p2, alt, midi: m2 }] };
-    if (essai > 40 || !prev || prev.st !== st || prev.notes[0].p !== p1 || prev.sens !== sens) return it;
+  const [lo, hi] = Array.isArray(r.et) && r.et[1] - r.et[0] >= 2 ? r.et : [-4, 12];
+  let mieux = null;
+  for (let essai = 0; essai < 600; essai++) {
+    const p1 = lo + Math.floor(rnd() * (hi - lo + 1)), notes = [{ p: p1, alt: 0, midi: haut(p1) }], pas = [];
+    for (let k = 1; k < n; k++) {
+      let suite = null;
+      for (let t = 0; t < 40 && !suite; t++) {
+        const st = pick(ivOk(r.iv), rnd), sens = pick(sensOk(r), rnd), deg = pick(INTERVALLES[st].deg, rnd), d = notes[k - 1];
+        // d'une note altérée, le degré écrit suit l'intervalle : la place sur la portée avance de `deg`, le son de `st`
+        const p = d.p + sens * deg, midi = d.midi + sens * st, alt = midi - haut(p);
+        if (p < lo || p > hi || Math.abs(alt) > 1) continue;
+        if (r.alterations === false && alt !== 0 && essai < 400) continue;      // sans dièse ni bémol : des notes naturelles
+        if (notes.some((q) => q.p === p && q.alt !== alt)) continue;
+        if (k > 1 && notes[k - 2].midi === midi && t < 30) continue;            // pas d'aller-retour sur la même note, si possible
+        // au-delà de deux notes, la suite tient dans une neuvième tant que c'est possible : elle reste chantable d'un trait
+        if (n > 2 && essai < 300) { const ms = [...notes.map((q) => q.midi), midi]; if (Math.max(...ms) - Math.min(...ms) > 14) continue; }
+        suite = { note: { p, alt, midi }, st, sens };
+      }
+      if (!suite) break;
+      notes.push(suite.note); pas.push(suite);
+    }
+    if (notes.length < 2) continue;
+    const it = { st: pas[0].st, sens: pas[0].sens, notes };
+    if (!mieux || notes.length > mieux.notes.length) mieux = it;
+    if (notes.length < n && essai < 450) continue;
+    if (essai > 40 || !prev || prev.st !== it.st || prev.notes[0].p !== p1 || prev.sens !== it.sens) return mieux.notes.length > notes.length ? mieux : it;
   }
+  return mieux || tirerPortee({ ...r, et: null }, rnd, prev, clef, n);
 }
 
 // Un accord : la fondamentale sonne (entre do2 et si2), les notes se chantent de bas en haut.
