@@ -1,6 +1,6 @@
 # Solfège
 
-App web personnelle de solfège. Lecture de notes : la page affiche quatre portées en clé de sol ou en clé de fa, ou trois systèmes de piano (les deux clés ensemble) ; on répond à la voix (do, ré, mi, fa, sol, la, si), au toucher (un clavier d'une octave, do à si, sous les portées) ou au clavier MIDI. Chant d'intervalles : une note sonne, on chante la seconde, la hauteur de la voix se lit en direct.
+App web personnelle de solfège. Lecture de notes : la page affiche deux portées en clé de sol ou en clé de fa, ou un système de piano (les deux clés ensemble) ; on répond à la voix (do, ré, mi, fa, sol, la, si), au toucher (un clavier d'une octave, do à si, sous les portées) ou au clavier MIDI. Chant d'intervalles : une note sonne, on chante la seconde, la hauteur de la voix se lit en direct.
 
 ## Utiliser
 
