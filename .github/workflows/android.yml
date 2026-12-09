@@ -36,7 +36,9 @@ jobs:
           java-version: 21
           cache: gradle
 
-      - uses: android-actions/setup-android@v3
+      # Le SDK Android est déjà sur les machines ubuntu de GitHub ; Gradle télécharge la plateforme qui manquerait.
+      - name: Licences du SDK Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: Web app copiée dans l'app
         working-directory: appli-android
