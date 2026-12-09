@@ -165,6 +165,13 @@ L'icône à côté des écouteurs, sur l'accueil. Tout vient des séances gardé
 - Tout exercice écrit sur une portée a son étendue, réglée comme en lecture de notes (`etendueHTML(clef, exo)`) : Lecture ›
   Notes, Lecture › Intervalles (par clé), Chant › Portée.
 
+## Android (9 décembre)
+
+L'app Android est cette web app emballée avec Capacitor : voir `appli-android/README.md`. Elle n'a ni Mains libres ni
+réponse à la voix (lecture au toucher), ne garde ni n'envoie le son des séances ; le chant garde le micro. `?android`
+montre cette version dans un navigateur. Build dans GitHub Actions (`.github/workflows/android.yml`), test :
+`python3 tests/e2e_android.py`. Politique de confidentialité : `confidentialite.html`.
+
 ## Mise en ligne
 
 Le site est servi par GitHub Pages depuis la branche `gh-pages`. Une mise à jour se pousse sur les deux branches :
