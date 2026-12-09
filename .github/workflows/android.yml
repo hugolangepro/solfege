@@ -1,0 +1,85 @@
+# App Android : la web app emballée avec Capacitor (appli-android/). Tout se fait ici, dans le cloud.
+# - Sans clé d'envoi dans les secrets du dépôt : un APK de test signé avec une clé de debug.
+# - Avec la clé (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) : un APK de test
+#   et l'AAB à envoyer sur Google Play, signés tous deux avec la clé d'envoi.
+# Les fichiers sont dans « Artifacts » en bas de la page du passage.
+name: Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: appli-android/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Web app copiée dans l'app
+        working-directory: appli-android
+        run: |
+          npm ci
+          node outils/copier-web.mjs
+          npx cap sync android
+
+      - name: Numéro de version
+        run: |
+          echo "VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$(sed -n "s/^const VERSION = '\(.*\)';/\1/p" app.js)" >> "$GITHUB_ENV"
+
+      - name: APK de test (clé de debug)
+        if: env.KS == ''
+        working-directory: appli-android/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: APK et AAB signés (clé d'envoi)
+        if: env.KS != ''
+        working-directory: appli-android/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/envoi.jks"
+          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/envoi.jks"
+          ./gradlew --no-daemon assembleRelease bundleRelease
+          rm -f "$RUNNER_TEMP/envoi.jks"
+
+      - name: Fichiers renommés
+        run: |
+          mkdir -p sortie
+          for f in $(find appli-android/android/app/build/outputs -name '*.apk' -o -name '*.aab'); do
+            case "$f" in *.aab) ext=aab ;; *) ext=apk ;; esac
+            case "$f" in *debug*) t=test-debug ;; *) t=signe ;; esac
+            cp "$f" "sortie/solfege-$VERSION_NAME-$VERSION_CODE-$t.$ext"
+          done
+          ls -l sortie
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solfege-android-${{ env.VERSION_CODE }}
+          path: sortie/
+          if-no-files-found: error

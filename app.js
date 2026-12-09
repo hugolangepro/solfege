@@ -6,9 +6,13 @@ import { chargerPiano, jouer, couper } from './piano.js';
 import { Ecoute, Voix, RIEN, traits, apprendre, emballer, deballer } from './noms.js';
 import { PER, P_MIN, P_MAX, CLEFS, INK, DONE, RED, GREEN, BLUE, SOFT, LINE, r2, noteInfo, metrics, systemSVG, miniPortee, porteeChant } from './portee.js';
 
-const VERSION = '2026-12-07.2';
+const VERSION = '2026-12-09.1';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+// Version Android (la web app emballée, voir appli-android/) : sans Mains libres ni reconnaissance de mots. Le micro ne sert
+// qu'au chant (hauteur de la voix, mesurée sur l'appareil) ; la lecture se fait au toucher ; le son des séances n'est ni gardé
+// ni envoyé. La page de l'app porte <html data-plateforme="android"> ; ?android simule cette version dans un navigateur.
+const ANDROID = params.has('android') || document.documentElement.dataset.plateforme === 'android';
 let DEBUG = params.has('debug');
 try { if (localStorage.getItem('solfege.debug') === '1') DEBUG = true; } catch (e) { /* stockage indisponible */ }
 const TEST_MIDI = params.get('input') === 'midi';      // tests sans clavier branché
@@ -63,6 +67,10 @@ try {
   if (['notes', 'noms', 'intervalles', 'portee', 'accords', 'gammes', 'rIntervalles', 'rAccords', 'rGammes', 'rHarmonie'].includes(lu.exo)) prefs.exo = lu.exo;
   if (prefs.rGammes.jeu === 'couleur2') prefs.rGammes.jeu = 'couleur';      // une seule couleur depuis le 7 décembre (l'ancienne « Couleur 2 »)
 } catch (e) { /* préférences absentes */ }
+if (ANDROID) {                                           // pas de réponse à la voix, rien du son des séances n'est gardé
+  if (prefs.notes.input === 'voix') prefs.notes.input = 'touches';
+  prefs.noms.reponse = 'toucher'; prefs.garderSon = false;
+}
 const savePrefs = () => { try { localStorage.setItem('solfege.prefs', JSON.stringify(prefs)); } catch (e) { /* stockage indisponible */ } };
 const tenue = () => +params.get('tenue') || prefs.tenue;
 const tolerance = () => +params.get('tol') || prefs.tol;
@@ -221,7 +229,7 @@ async function lancer(exo, opts = {}) {
     ar.innerHTML = S.exo === 'gammes' ? ICONE.ecouter() : ICONE.suite(); ar.setAttribute('aria-label', S.exo === 'gammes' ? 'Écouter la gamme' : 'Les notes l\'une après l\'autre');
     $('mic').hidden = direct(S) || S.input === 'toucher'; $('clavier').hidden = !(S.kind === 'notes' && S.input === 'touches'); $('mic').disabled = S.kind === 'enreg'; $('mic').setAttribute('aria-pressed', 'false'); $('mic').setAttribute('aria-label', 'Couper le micro');
     // Mains libres se prend ou se quitte dans l'exercice, quand il s'y prête ; la rangée du bas disparaît quand elle est vide.
-    $('ml').hidden = !(ML_OK.includes(S.exo) && (S.kind === 'chant' || S.kind === 'reco')); $('ml').setAttribute('aria-pressed', String(!!S.mains));
+    $('ml').hidden = ANDROID || !(ML_OK.includes(S.exo) && (S.kind === 'chant' || S.kind === 'reco')); $('ml').setAttribute('aria-pressed', String(!!S.mains));
     $('commandes').hidden = $('aides').hidden && $('mic').hidden;
     if (!S.pulse) $('pouls').hidden = true;
     show('page'); render(); ligne(); levelLoop();
@@ -238,7 +246,8 @@ async function lancer(exo, opts = {}) {
     if (ML && exo === 'menuML') ML = false;                 // sans micro, pas de mains libres
     majAccueil();
     say(e && e.name === 'NotAllowedError'
-      ? 'Micro refusé. Autorise le micro pour ce site dans les réglages du navigateur, puis recommence.'
+      ? (ANDROID ? 'Micro refusé. Autorise le micro pour Solfège dans les réglages d\'Android (Applications, Solfège, Autorisations), puis recommence.'
+        : 'Micro refusé. Autorise le micro pour ce site dans les réglages du navigateur, puis recommence.')
       : 'Démarrage impossible : ' + (e && e.message ? e.message : e));
   } finally { occupe = false; }
 }
@@ -280,7 +289,7 @@ function noteAt(s, i) {
 
 async function startNotes() {
   const r = prefs.notes;
-  const input = TEST_MIDI ? 'midi' : r.input === 'touches' ? 'touches' : r.input === 'midi' && midi.inputs().length ? 'midi' : 'voix';
+  const input = TEST_MIDI ? 'midi' : r.input === 'touches' ? 'touches' : r.input === 'midi' && midi.inputs().length ? 'midi' : ANDROID ? 'touches' : 'voix';
   const clefs = r.clef === 'deux' ? ['sol', 'fa'] : [r.clef === 'fa' ? 'fa' : 'sol'];
   const at = new Date().toISOString();
   // ?seq= impose les premières notes (tests)
@@ -722,6 +731,7 @@ const base64De = (blob) => new Promise((ok, ko) => { const r = new FileReader();
 const ENVOI = { etat: '', envoyes: 0 };                    // etat : '' (rien à dire), 'refuse' (clé refusée), 'erreur' (réseau : on réessaiera)
 let envoi = null;
 function envoyerSons() {
+  if (ANDROID) return null;                               // la version Android n'envoie rien
   const cle = cleEnvoi();
   if (envoi || !cle || navigator.onLine === false) return envoi;
   envoi = (async () => {
@@ -1062,7 +1072,7 @@ function importer(buf) {
 }
 
 async function startNoms() {
-  const toucher = prefs.noms.reponse === 'toucher', at = new Date().toISOString();
+  const toucher = ANDROID || prefs.noms.reponse === 'toucher', at = new Date().toISOString();
   const base = { kind: 'noms', exo: 'noms', r: JSON.parse(JSON.stringify(prefs.noms)), forced: params.get('nm') ? params.get('nm').split(',').map(Number) : null,
     it: null, etat: 'attend', premier: null, faux: new Set(), v: [], n: 0, entendu: [], level: 0, over: false, pause: false, at, id: nouvelId(at), t0: performance.now() };
   $('systems').className = 'chant';
@@ -1674,7 +1684,7 @@ function finExercice() { taire(); lancer('menuML'); }
 
 // Mains libres est un état de l'accueil : même fenêtre, les exercices qui demandent l'écran se grisent. L'activer ouvre le
 // micro (un seul accès pour tout le mode) et lance le choix à la voix ; toucher un exercice le lance en mains libres.
-let ML = params.has('mains-libres');
+let ML = !ANDROID && params.has('mains-libres');
 const ML_OK = ML_EXOS.flatMap(([, l]) => l.map(([exo]) => exo));
 const QUESTIONS = ['Chant ou reconnaissance ?', 'Intervalles, accords ou gammes ?'];
 function majAccueil() {
@@ -1687,7 +1697,7 @@ function majAccueil() {
   if (ML) say(menu ? (menu.alerte ? 'Le micro ne répond plus. Touche l\'écran.' : QUESTIONS[menu.niveau - 1]) : 'Touche un exercice, ou l\'écran pour choisir à la voix.');
 }
 function basculerML() {
-  if (occupe) return;
+  if (occupe || ANDROID) return;
   if (ML) { ML = false; taire(); quitter(); say(''); return; }
   ML = true; majAccueil();
   chargerVoix().then(() => chaufferVoix());
@@ -1697,7 +1707,7 @@ function basculerML() {
 // Dans un exercice qui s'y prête : le même exercice repart en mains libres, ou au toucher. Le mode vaut ensuite pour
 // l'accueil aussi (× y ramène, à l'écoute, comme si le mode avait été pris depuis l'accueil).
 function basculerMLExo() {
-  if (occupe || !S || S.over || !ML_OK.includes(S.exo) || (S.kind !== 'chant' && S.kind !== 'reco')) return;
+  if (occupe || ANDROID || !S || S.over || !ML_OK.includes(S.exo) || (S.kind !== 'chant' && S.kind !== 'reco')) return;
   const exo = S.exo;
   if (S.mains) { ML = false; taire(); lancer(exo); return; }
   ML = true;
@@ -1971,13 +1981,14 @@ function reglagesHTML() {
   if (e === 'notes') {
     h += rang('Clé', radios('notes.clef', [['sol', 'Clé de sol'], ['fa', 'Clé de fa'], ['deux', 'Les deux']], r.clef));
     h += rang('Étendue', (r.clef === 'deux' ? ['sol', 'fa'] : [r.clef]).map((c) => etendueHTML(c, 'notes')).join(''));
-    h += rang('Réponse', radios('notes.input', [['voix', 'À la voix'], ['touches', 'Au toucher'], ...(navigator.requestMIDIAccess ? [['midi', 'Clavier MIDI']] : [])], r.input));
+    const reponses = [...(ANDROID ? [] : [['voix', 'À la voix']]), ['touches', 'Au toucher'], ...(navigator.requestMIDIAccess ? [['midi', 'Clavier MIDI']] : [])];
+    if (reponses.length > 1) h += rang('Réponse', radios('notes.input', reponses, r.input));
     // lecture au tempo : une note par temps ; le clic s'entend dans le micro sur haut-parleur (à réserver aux écouteurs à la voix)
     h += ouiNon('Au tempo', 'notes.pulse', r.pulse);
     if (r.pulse) h += rang('Tempo (par minute)', glisse('notes.bpm', 30, 140, 2, bpmDe(r), 'Battements par minute')) + ouiNon('Clic', 'notes.clic', r.clic);
-    if (r.input === 'midi' && !midi.inputs().length) h += `<p class="consigne">${midi.refus ? 'Accès MIDI refusé par le navigateur.' : 'Aucun clavier MIDI détecté. Branche-le : la lecture reste à la voix en attendant.'}</p>`;
+    if (r.input === 'midi' && !midi.inputs().length) h += `<p class="consigne">${midi.refus ? 'Accès MIDI refusé par le navigateur.' : `Aucun clavier MIDI détecté. Branche-le : la lecture reste ${ANDROID ? 'au toucher' : 'à la voix'} en attendant.`}</p>`;
   } else if (e === 'noms') {
-    h += rang('Réponse', radios('noms.reponse', [['voix', 'À la voix'], ['toucher', 'Au toucher']], r.reponse));
+    if (!ANDROID) h += rang('Réponse', radios('noms.reponse', [['voix', 'À la voix'], ['toucher', 'Au toucher']], r.reponse));
     h += ouiNon('Dièses et bémols', 'noms.alterations', r.alterations);
     h += rang('Clé', radios('noms.clef', [['sol', 'Clé de sol'], ['fa', 'Clé de fa'], ['deux', 'Les deux']], r.clef));
     h += rang('Étendue', (r.clef === 'deux' ? ['sol', 'fa'] : [r.clef === 'fa' ? 'fa' : 'sol']).map((c) => etendueHTML(c, 'noms')).join(''));
@@ -2025,8 +2036,8 @@ function reglagesHTML() {
       + `<button type="button" data-a="pas" data-k="tenue" data-v="1" aria-label="Tenue plus longue"${t < 2000 ? '' : ' disabled'}>+</button></div>`);
     h += ouiNon('Courbe de la voix', 'courbe', prefs.courbe);
   }
-  if (S.garde !== undefined) h += ouiNon('Garder le son des séances', 'garderSon', prefs.garderSon) + rang('', '<div id="sons" class="sons"></div>');
-  if (S.mains) {
+  if (S.garde !== undefined && !ANDROID) h += ouiNon('Garder le son des séances', 'garderSon', prefs.garderSon) + rang('', '<div id="sons" class="sons"></div>');
+  if (S.mains && !ANDROID) {
     // la voix de l'app est livrée ; une série de plus, dite dans les conditions du moment, l'affine
     const voc = VOC_RECO[e];
     h += rang('Ma voix : une série de plus', `<div class="choice"><button type="button" data-a="voc" data-v="commandes">Commandes</button>${voc ? `<button type="button" data-a="voc" data-v="${voc}">${{ noms: 'Intervalles', accords: 'Accords', gammes: 'Gammes' }[voc]}</button>` : ''}</div>`);
@@ -2141,13 +2152,15 @@ const midi = {
 };
 
 // ---------- démarrage ----------
-modelP = fetch('model.json').then((r) => { if (!r.ok) throw new Error('modèle vocal introuvable'); return r.json(); }).then(loadModel);
-modelP.catch((e) => say('Chargement impossible : ' + e.message));
-if (navigator.requestMIDIAccess) { if (prefs.notes.input === 'midi') midi.open().catch(() => {}); } else if (prefs.notes.input === 'midi') prefs.notes.input = 'voix';
+// la version Android n'écoute pas les syllabes : ni modèle ni voix de l'app à charger
+if (!ANDROID) modelP = fetch('model.json').then((r) => { if (!r.ok) throw new Error('modèle vocal introuvable'); return r.json(); }).then(loadModel);
+if (modelP) modelP.catch((e) => say('Chargement impossible : ' + e.message));
+if (navigator.requestMIDIAccess) { if (prefs.notes.input === 'midi') midi.open().catch(() => {}); } else if (prefs.notes.input === 'midi') prefs.notes.input = ANDROID ? 'touches' : 'voix';
 // Un exercice touché sur l'accueil. S'il se fait à la voix avec des mots (noms d'intervalles, d'accords, de gammes,
 // commandes), l'app propose d'abord une courte série à dire, une fois par jour et par vocabulaire : ce sont ces séries,
 // dites dans les conditions du jour, qui améliorent la reconnaissance. Lancé à la voix, un exercice ne propose rien.
 function vocabulaireDe(exo, mains) {
+  if (ANDROID) return null;
   if (mains) return VOC_RECO[exo] || 'commandes';
   return exo === 'noms' && prefs.noms.reponse !== 'toucher' ? 'noms' : null;
 }
@@ -2190,6 +2203,7 @@ document.addEventListener('keydown', (e) => {
   onTouche(i);
 });
 $('mainslibres').innerHTML = ICONE.ecouteurs(36);
+$('mainslibres').hidden = ANDROID;
 $('ml').innerHTML = ICONE.ecouteurs(24);
 $('progres').innerHTML = ICONE.progres(36);
 $('progres').addEventListener('click', () => { if (!occupe && !S) ouvrirProgres(); });
@@ -2265,12 +2279,12 @@ document.addEventListener('visibilitychange', () => {
   if (S.input === 'toucher') { if (AU) { couper(AU.ctx); fermerSon(); } return; }   // l'exercice reste, le son se rouvrira au retour
   quitter();
 });
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!ANDROID && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 // envoi automatique : ce qui attend part au lancement, au retour du réseau et au retour dans l'app
 setTimeout(envoyerSons, 3000);
 window.addEventListener('online', envoyerSons);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) envoyerSons(); });
 // ?mains-libres (deuxième icône, raccourci) : l'accueil s'ouvre en mains libres ; le premier toucher ouvre le micro
-chargerVoix();
+if (!ANDROID) chargerVoix();
 majAccueil();
 window.__solfege = { VERSION, prefs, candidat: (cls, avant = 0.15) => onCandidate(S, { cls, conf: 0.9, time: S.rec.clock - avant }), sonListe, sonGarder, ENVOI, appareil, journal: JOURNAL, partDite, FUITE, fenetres: () => bloques, bilanDe, seancesLues, semaine, notesPar, get session() { return S; }, entendu: (id, cls) => { const s = S; if (!s) return; if (id === 'commandes') { if (s.kind === 'menuML') entendreMenuTest(s, cls); else commande(s, cls); } else if (s.kind === 'reco') repondre(id === 'noms' ? String(cls + 1) : cls); }, get son() { return AU; }, verdicts, onMidiNote, diagFile, get gateOff() { return gateOff; } };

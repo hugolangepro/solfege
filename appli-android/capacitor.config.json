@@ -1,0 +1,13 @@
+{
+  "appId": "fr.hugolange.solfege",
+  "appName": "Solfège",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#F5F1E6"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "LIGHT"
+    }
+  }
+}

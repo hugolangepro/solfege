@@ -1,0 +1,19 @@
+{
+  "name": "solfege-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Solfège pour Android : la web app emballée avec Capacitor, sans Mains libres ni reconnaissance de mots.",
+  "type": "module",
+  "scripts": {
+    "web": "node outils/copier-web.mjs",
+    "sync": "node outils/copier-web.mjs && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.1.1"
+  }
+}
